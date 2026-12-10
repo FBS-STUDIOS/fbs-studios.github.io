@@ -308,10 +308,45 @@ export function interpret(m, exif, subject) {
   global = 1 + 0.85 * (global - 1); // la technique seule ne fait pas une photo à 10
   global = Math.round(global * 2) / 2;
 
-  const verdict = global >= 8 ? 'Techniquement prête à publier, quelques touches suffisent.'
-    : global >= 7 ? 'Bonne base, une retouche ciblée la fera passer au niveau au-dessus.'
-    : global >= 5.5 ? 'Il y a une photo dedans, mais elle demande du travail.'
-    : 'Difficile à sauver par la retouche : à garder comme essai, ou à refaire.';
+  // ---------- Verdict : le ton dépend de la photo (félicite, pousse, critique) ----------
+  // Tirage stable : une même photo garde le même texte, deux photos différentes non.
+  let seed = Math.round(m.mean * 7 + m.sd * 13 + (m.width || 0) + (m.height || 0) * 3 + (m.meanSat || 0) * 1000);
+  const pick = arr => arr[(seed = (seed * 9301 + 49297) % 233280) % arr.length];
+  const sorted = Object.entries(scores).sort((x, y) => y[1] - x[1]);
+  const [bestK, bestV] = sorted[0], [worstK, worstV] = sorted[sorted.length - 1];
+  const STRONG = {
+    exposition: ['la lumière est parfaitement tenue', 'l\'exposition est juste', 'aucune zone brûlée ni bouchée'],
+    contraste: ['le contraste donne du relief', 'les volumes ressortent bien', 'il y a du caractère dans les tons'],
+    couleur: ['les couleurs sonnent juste', 'la palette est maîtrisée', 'aucune dominante ne parasite l\'image'],
+    nettete: ['la netteté est irréprochable', 'chaque détail tient', 'c\'est net là où il faut'],
+    lignes: ['les lignes sont droites', 'l\'image tient debout, rien ne penche', 'la géométrie est propre'],
+    composition: ['le cadrage fonctionne', 'l\'œil sait où aller', 'la composition respire']
+  };
+  const WEAK = {
+    exposition: 'l\'exposition', contraste: 'le contraste', couleur: 'les couleurs',
+    nettete: 'la netteté', lignes: 'les lignes', composition: 'la composition'
+  };
+  const PUSH = {
+    exposition: ['Prends le temps d\'exposer pour les hautes lumières.', 'Une lumière mieux tenue changerait tout.', 'Joue avec la correction d\'exposition avant de déclencher.'],
+    contraste: ['Cherche une lumière plus franche, ou creuse les noirs.', 'Il lui manque du punch : un vrai noir, un vrai blanc.', 'Ose un contraste plus marqué.'],
+    couleur: ['Simplifie la palette : deux ou trois couleurs, pas plus.', 'Corrige la dominante, la photo respirera.', 'Les couleurs se battent : choisis celle qui raconte.'],
+    nettete: ['Stabilise-toi : coude contre le corps, ou appui sur un mur.', 'Vérifie la mise au point avant tout le reste.', 'Une vitesse plus rapide aurait tout sauvé.'],
+    lignes: ['Redresse l\'appareil : un horizon droit, c\'est gratuit.', 'Active la grille de l\'appareil photo, ça aide.', 'Les lignes penchent : corrige-les ou assume franchement l\'angle.'],
+    composition: ['Rapproche-toi ou recadre plus serré.', 'Décide de ton sujet et donne-lui toute la place.', 'Cherche un premier plan, ou fais le vide autour du sujet.']
+  };
+  const cap = t => t.charAt(0).toUpperCase() + t.slice(1);
+  const pl = worstK === 'couleur' || worstK === 'lignes'; // « les couleurs », « les lignes » : verbe au pluriel
+  const vb = (one, many) => pl ? many : one;
+  let verdict;
+  if (global >= 8.5) verdict = `${pick(['Bravo, celle-ci tient toute seule.', 'Très belle maîtrise.', 'C\'est le genre d\'image qu\'on garde.', 'Solide de bout en bout.', 'Rien à jeter.'])} ${cap(pick(STRONG[bestK]))}${worstV < 8 ? `. Seul bémol : ${WEAK[worstK]}, à peaufiner.` : pick(['. À publier telle quelle, ou presque.', '. Ne la retouche pas trop.', '. Celle-là mérite une place dans une série.'])}`;
+  else if (global >= 7) verdict = `${pick(['Bonne photo, presque aboutie.', 'Tu y es presque.', 'La base est saine.', 'Il ne manque pas grand-chose.'])} ${cap(pick(STRONG[bestK]))}, mais ${WEAK[worstK]} la ${pick([vb('retient', 'retiennent'), vb('freine', 'freinent'), vb('tire', 'tirent') + ' vers le bas'])}. ${pick(PUSH[worstK])}`;
+  else if (global >= 5.5) verdict = `${pick(['Il y a une idée, mais l\'exécution ne suit pas encore.', 'Correcte, sans plus pour l\'instant.', 'Le potentiel est là, il faut aller le chercher.', 'Ça se regarde, mais ça ne s\'impose pas encore.'])} ${cap(WEAK[worstK])} ${pick([vb('est', 'sont') + ' le vrai problème', vb('pèse', 'pèsent') + ' le plus', vb('est', 'sont') + ' à reprendre en priorité'])}${bestV >= 8 ? `, alors que ${pick(STRONG[bestK])}` : ''}. ${pick(PUSH[worstK])}`;
+  else verdict = `${pick(['Soyons francs : techniquement, elle ne tient pas.', 'C\'est un essai, pas encore une photo à montrer.', 'Trop de défauts cumulés pour la sauver vraiment.', 'Celle-ci ne passera pas la retouche indemne.'])} ${cap(WEAK[worstK])} ${pick([vb('coince', 'coincent') + ' d\'abord', vb('est', 'sont') + ' le premier chantier', vb('ne pardonne', 'ne pardonnent') + ' pas ici'])}. ${pick(PUSH[worstK])} ${pick(['Retourne sur place, tu sais maintenant quoi chercher.', 'Garde-la comme repère pour la prochaine fois.', 'L\'idée de départ vaut peut-être une deuxième tentative.'])}`;
+
+  const emptyForts = global >= 7 ? 'Rien qui saute aux yeux, mais rien qui gêne non plus.'
+    : pick(['Pas grand-chose à sauver techniquement : c\'est sur le terrain que ça se rejoue.', 'Rien de solide pour l\'instant. Pars de l\'idée, pas de ce fichier.']);
+  const emptyAmeliorer = global >= 8.5 ? pick(['Rien à reprocher techniquement. La suite se joue sur l\'émotion.', 'Aucun défaut technique. Reste à savoir ce qu\'elle raconte.'])
+    : pick(['Pas de défaut flagrant, mais rien qui accroche vraiment non plus. Ose davantage.', 'Techniquement propre. Ce qui manque, c\'est un parti pris.']);
 
   // Conseils pour la prochaine prise de vue
   const prise = [];
@@ -319,9 +354,16 @@ export function interpret(m, exif, subject) {
   if (perspective && conv < 5) prise.push('Contre-plongée à mi-chemin : soit tu recules pour garder les verticales droites, soit tu te colles au mur et tu vises franchement le ciel.');
   if (style.night && m.clipLow > 0.5) prise.push('De nuit, expose pour les lumières puis remonte les ombres au développement. En RAW, tu gardes bien plus de matière.');
   if (sharp < 8) prise.push('Pour la netteté : une vitesse d\'au moins 1/(2 × focale) s, ou appuie-toi contre un mur.');
-  if (!prise.length) prise.push('Essaie la même scène « de l\'autre côté » : un autre angle, une autre heure, un passant dans le cadre. C\'est l\'esprit From Both Sides.');
+  if (!prise.length || global >= 8) prise.push(pick([
+    'Essaie la même scène « de l\'autre côté » : un autre angle, une autre heure, un passant dans le cadre. C\'est l\'esprit From Both Sides.',
+    'Reviens au même endroit à une autre heure : la lumière change tout, et tu as déjà le cadrage.',
+    'Défi : refais-la en trois photos, du plus large au plus serré. Garde la meilleure.',
+    'Cherche un élément humain : une silhouette, une main, une ombre. Ça donne une échelle et une histoire.',
+    'Mets-toi plus bas, ou plus haut, que d\'habitude. Le point de vue est souvent ce qui manque.',
+    'Attends une seconde de plus avant de déclencher : un geste, un passage, un reflet peut tout changer.'
+  ]));
 
-  return { scores, global, verdict, forts, ameliorer, notes, recipe, style, preview: pv, prise };
+  return { scores, global, verdict, emptyForts, emptyAmeliorer, forts, ameliorer, notes, recipe, style, preview: pv, prise };
 }
 
 // Sujet probable de la photo (modifiable dans l'app)

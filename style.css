@@ -16,7 +16,7 @@
 }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 html, body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.45 var(--sans); }
-body { padding: env(safe-area-inset-top) 0 calc(72px + env(safe-area-inset-bottom)); }
+body { padding: env(safe-area-inset-top) 0 calc(24px + env(safe-area-inset-bottom)); }
 h1 { font-size: 28px; margin: 8px 0 4px; letter-spacing: -0.02em; }
 h2 { font-size: 15px; margin: 14px 0 8px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--paper); }
 .card h2:first-child, .card-head h2 { margin-top: 0; }
@@ -147,12 +147,29 @@ main { padding: 14px 14px 24px; max-width: 640px; margin: 0 auto; }
 .tile b { position: absolute; left: 6px; bottom: 6px; color: #fff; background: rgba(0,0,0,.7); padding: 1px 7px; border-radius: 99px; font-size: 12px; }
 .tile .ai-dot { position: absolute; right: 6px; top: 6px; width: 9px; height: 9px; border-radius: 50%; background: var(--bg); box-shadow: 0 0 0 2px rgba(0,0,0,.6); }
 
-.tabs { position: fixed; left: 0; right: 0; bottom: 0; z-index: 6; display: flex; background: color-mix(in srgb, var(--bg) 95%, transparent); backdrop-filter: blur(10px); border-top: 1px solid var(--line); padding-bottom: env(safe-area-inset-bottom); }
-.tabs button { flex: 1; padding: 8px 0 10px; font-size: 11px; color: var(--muted); display: flex; flex-direction: column; align-items: center; gap: 2px; }
-.tabs button span { font-size: 20px; line-height: 1.1; }
+/* Menu caché : 3 petites lignes en haut à gauche */
+.menu-btn { width: 34px; height: 34px; margin-right: 6px; display: grid; align-content: center; gap: 5px; padding: 0 7px; border-radius: 10px; }
+.menu-btn i { display: block; height: 2px; border-radius: 2px; background: var(--ink); transition: transform .2s, opacity .2s; }
+.menu-btn[aria-expanded="true"] i:nth-child(1) { transform: translateY(7px) rotate(45deg); }
+.menu-btn[aria-expanded="true"] i:nth-child(2) { opacity: 0; }
+.menu-btn[aria-expanded="true"] i:nth-child(3) { transform: translateY(-7px) rotate(-45deg); }
+.top { justify-content: flex-start; }
+.top .pill { margin-left: auto; }
+.tabs { position: fixed; z-index: 8; top: calc(64px + env(safe-area-inset-top)); left: 12px; display: none; flex-direction: column; min-width: 200px; padding: 6px; background: var(--card); border: 1px solid var(--line); border-radius: 14px; box-shadow: 0 12px 32px rgba(0,0,0,.14); }
+.tabs.open { display: flex; }
+.tabs button { padding: 11px 12px; font-size: 16px; color: var(--muted); display: flex; align-items: center; gap: 12px; border-radius: 9px; text-align: left; }
+.tabs button span { font-size: 18px; width: 22px; text-align: center; }
+body.editing .menu-btn, body.editing .tabs { display: none; }
+/* Retouches */
+.retouch .btn + .btn { margin-top: 8px; }
+.sliders { display: grid; gap: 12px; margin: 14px 0 8px; }
+.sliders label { display: grid; grid-template-columns: 1fr auto; gap: 2px 10px; font-size: 14px; }
+.sliders b { font-variant-numeric: tabular-nums; font-size: 13px; min-width: 3.5em; text-align: right; }
+.sliders input[type=range] { grid-column: 1 / -1; padding: 0; border: 0; background: none; accent-color: var(--ink); }
+.off { font-size: 10px; text-transform: none; letter-spacing: 0; }
 .tabs button.on { color: var(--ink); }
 
-.toast { position: fixed; left: 50%; bottom: calc(86px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 9; background: var(--paper); color: var(--bg); padding: 10px 16px; border-radius: 99px; font-size: 14px; font-weight: 600; max-width: 90vw; }
+.toast { position: fixed; left: 50%; bottom: calc(24px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 9; background: var(--paper); color: var(--bg); padding: 10px 16px; border-radius: 99px; font-size: 14px; font-weight: 600; max-width: 90vw; }
 .busy { position: fixed; inset: 0; z-index: 10; background: color-mix(in srgb, var(--bg) 80%, transparent); display: grid; place-content: center; justify-items: center; gap: 10px; }
 .spinner { width: 34px; height: 34px; border-radius: 50%; border: 3px solid rgba(0,0,0,.12); border-top-color: var(--paper); animation: spin 0.8s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }

@@ -16,6 +16,7 @@
 </head>
 <body>
 <header class="top">
+  <button id="menu-btn" class="menu-btn" aria-label="Menu" aria-expanded="false"><i></i><i></i><i></i></button>
   <div class="brand">
     <img class="mark" src="icons/icon-192.png" alt="" draggable="false">
     <div>
@@ -44,7 +45,7 @@
         </div>
         <div class="seg" role="tablist">
           <button data-mode="orig" class="on">Originale</button>
-          <button data-mode="edit">Aperçu retouché</button>
+          <button data-mode="edit">Retouchée</button>
           <button data-mode="clip">Zones brûlées</button>
         </div>
         <div class="stage-tools">
@@ -54,16 +55,32 @@
         <p id="exif" class="exif"></p>
       </div>
 
+      <div class="card retouch">
+        <div class="card-head"><h2>Retouches</h2><span id="rt-state" class="eyebrow"></span></div>
+        <p class="fine" style="margin-top:0">Applique la recette Snapseed directement, telle quelle ou en ajustant les réglages. La photo retouchée reste dans le journal, et c'est elle qui sera publiée.</p>
+        <button id="rt-apply" class="btn">Appliquer la recette</button>
+        <button id="rt-adjust" class="btn ghost">Ajuster les réglages</button>
+        <div id="rt-panel" hidden>
+          <div id="rt-sliders" class="sliders"></div>
+          <label class="check"><input id="rt-crop" type="checkbox"> Recadrer en 4:5 (format Instagram)</label>
+          <label class="check"><input id="rt-bw" type="checkbox"> Noir et blanc</label>
+          <div class="btn-row"><button id="rt-reset" class="btn ghost">Valeurs de la recette</button><button id="rt-zero" class="btn ghost">Tout à zéro</button></div>
+          <button id="rt-save" class="btn">Enregistrer la photo retouchée</button>
+          <button id="rt-close" class="link">Fermer sans enregistrer</button>
+        </div>
+        <button id="rt-undo" class="link danger" hidden>Revenir à la photo d'origine</button>
+      </div>
+
       <div class="card hero">
         <div class="score"><span id="score"></span><small>/10</small></div>
         <div>
-          <div class="eyebrow">Analyse hors ligne</div>
+          <div class="eyebrow">Analyse <small id="an-off" class="off" hidden>(hors ligne)</small></div>
           <p id="verdict" class="verdict"></p>
         </div>
       </div>
       <div class="card">
         <div id="meters" class="meters"></div>
-        <p class="fine">Hors ligne, la note juge la technique. L'émotion et l'histoire, c'est l'avis de Claude.</p>
+        <p class="fine">La note juge la technique. L'émotion et l'histoire, c'est l'avis de Claude.</p>
       </div>
 
       <div class="card">
@@ -75,7 +92,7 @@
       <div class="card">
         <div class="card-head"><h2>Recette Snapseed</h2><span class="eyebrow">dans cet ordre</span></div>
         <ol id="recipe" class="recipe"></ol>
-        <p class="fine">L'aperçu retouché est une approximation : les valeurs à appliquer sont celles de la recette.</p>
+        <p class="fine">« Appliquer la recette » en haut de page la fait dans l'app (approximation). Pour un rendu fin, refais-la dans Snapseed et ajoute la version finale dans « Publier ».</p>
       </div>
 
       <div class="card">
@@ -242,7 +259,7 @@
   </section>
 </main>
 
-<nav class="tabs">
+<nav id="menu" class="tabs">
   <button data-view="analyse" class="on"><span>◩</span>Analyser</button>
   <button data-view="journal"><span>▦</span>Journal</button>
   <button data-view="blog"><span>◫</span>Mon blog</button>
