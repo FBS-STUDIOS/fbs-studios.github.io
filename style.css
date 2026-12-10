@@ -58,6 +58,16 @@ main { padding: 14px 14px 24px; max-width: 640px; margin: 0 auto; }
 .fd-title { font-size: 26px; line-height: 1.1; }
 .fd-sub { font-style: italic; font-size: 17px; margin: 6px 0 8px; }
 .fd-body { margin: 0; font-size: 16px; line-height: 1.55; }
+a.btn { text-align: center; text-decoration: none; box-sizing: border-box; }
+#blog-manage { margin-top: 14px; }
+.order { display: grid; gap: 6px; margin: 8px 0 4px; }
+.order-row { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--card); font-size: 15px; }
+.order-row span { flex: 1; }
+.order-row button { width: 34px; height: 30px; border: 1px solid var(--line); border-radius: 8px; color: var(--ink); }
+.order-row button:disabled { opacity: .3; }
+.order-row input { width: auto; }
+.order-row.off span { color: var(--muted); text-decoration: line-through; }
+.sel { font: inherit; padding: 9px; border-radius: 10px; border: 1px solid var(--line); background: #fff; color: var(--ink); width: 100%; margin-top: 4px; }
 .bitem.txt { grid-template-columns: 1fr; padding: 12px 14px; }
 
 .stage-img { position: relative; width: fit-content; max-width: 100%; margin: 0 auto; border-radius: var(--radius); overflow: hidden; background: #000; }

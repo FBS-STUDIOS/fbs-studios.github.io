@@ -162,9 +162,27 @@
   <!-- MON BLOG -->
   <section id="view-blog" class="view">
     <h1>Mon blog</h1>
-    <p class="fine">Ce qui est en ligne, lu directement sur GitHub : modifie ou supprime depuis n'importe quel téléphone.</p>
+    <a id="blog-open" class="btn" target="_blank" rel="noopener" href="https://fbs-studios.github.io/from-both-sides-photography/">Voir le blog en ligne ↗</a>
+    <button id="blog-manage-btn" class="btn ghost">Modifier ou réorganiser le blog</button>
+    <div id="blog-manage" hidden>
+    <p class="fine">Ce qui est en ligne, lu directement sur GitHub : modifie, réorganise ou supprime depuis n'importe quel téléphone.</p>
     <p id="blog-state" class="fine"></p>
     <div id="site-box" hidden>
+      <div class="card">
+        <h2>Organisation de la page d'accueil</h2>
+        <p class="fine" style="margin-top:0">Ordre des parties (flèches) et celles à afficher (case).</p>
+        <div id="lo-sections" class="order"></div>
+        <label class="ctx">Ordre des photos
+          <select id="lo-photos" class="sel">
+            <option value="recent">Plus récentes d'abord</option>
+            <option value="oldest">Plus anciennes d'abord</option>
+            <option value="series">Regroupées par série</option>
+          </select>
+        </label>
+        <p id="lo-series-h" class="ctx" style="margin-bottom:6px">Ordre des séries</p>
+        <div id="lo-series" class="order"></div>
+        <button id="lo-save" class="btn">Enregistrer l'organisation</button>
+      </div>
       <div class="card">
         <h2>Page d'accueil du blog</h2>
         <label class="ctx">Phrase d'accroche (un retour à la ligne = une nouvelle ligne)
@@ -184,8 +202,9 @@
           <div class="fd-sub">Every frame has two sides.</div>
           <p class="fd-body">Streets, faces, nature, light: anything that makes me stop for a second.</p>
         </div>
-        <p class="ctx" style="margin-bottom:6px">Couleurs du blog</p>
+        <p class="ctx" style="margin-bottom:6px">Couleurs</p>
         <div id="si-theme" class="swatches"></div>
+        <label class="check"><input id="si-theme-app" type="checkbox" checked> Mêmes couleurs pour l'app (logo compris)</label>
         <button id="si-save" class="btn">Enregistrer la page d'accueil</button>
       </div>
       <div class="card">
@@ -222,6 +241,7 @@
       <button id="be-save" class="btn">Enregistrer les modifications</button>
       <button id="be-del" class="btn danger">Supprimer l'article du blog</button>
       <p class="fine">Le blog se met à jour en une minute environ.</p>
+    </div>
     </div>
   </section>
 
@@ -261,7 +281,7 @@
     </div>
     <div class="card">
       <h2>Couleurs de l'app</h2>
-      <p class="fine" style="margin-top:0">Changement immédiat, logo compris, sur ce téléphone seulement. Les couleurs du blog se choisissent dans « Mon blog ».</p>
+      <p class="fine" style="margin-top:0">Changement immédiat, logo compris. Pour que le blog prenne les mêmes couleurs, choisis-les dans Mon blog › Modifier ou réorganiser.</p>
       <div id="s-theme" class="swatches"></div>
     </div>
     <div class="card">

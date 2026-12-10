@@ -8,7 +8,7 @@ import { savePhoto, getPhoto, listPhotos, deletePhoto, settings } from './store.
 import { publishPost, checkAccess, blogUrl, explainGhError, listPosts, updatePost, deletePost, listSeries, saveSeries, getSite, saveSite } from './github.js';
 import { applyTheme, renderSwatches, FONTS, loadFont } from './themes.js';
 
-export const APP_V = '2.4.0';
+export const APP_V = '2.5.0';
 const BLOG_REPO = 'FBS-STUDIOS/from-both-sides-photography';
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -48,7 +48,7 @@ function show(v) {
   document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.view === v));
   document.querySelectorAll('.view').forEach(s => s.classList.toggle('active', s.id === 'view-' + v));
   if (v === 'journal') renderJournal();
-  if (v === 'blog') loadBlog();
+  if (v === 'blog') { $('blog-open').href = blogUrl(settings.get('repo', BLOG_REPO)) || $('blog-open').href; if (!$('blog-manage').hidden) loadBlog(); }
   window.scrollTo(0, 0);
 }
 
@@ -484,6 +484,12 @@ async function renderJournal() {
 let blogPosts = [], blogSeries = [], site = {}, editing = null, newBlob = null;
 const ghAuth = () => ({ token: settings.get('ghtoken'), repo: settings.get('repo', BLOG_REPO) });
 const imgUrl = p => blogUrl(ghAuth().repo) + p.image + (p.v ? '?v=' + p.v : '');
+$('blog-manage-btn').onclick = () => {
+  const open = $('blog-manage').hidden;
+  $('blog-manage').hidden = !open;
+  $('blog-manage-btn').textContent = open ? 'Fermer la modification' : 'Modifier ou réorganiser le blog';
+  if (open) loadBlog();
+};
 async function loadBlog() {
   const { token } = ghAuth();
   $('blog-edit').hidden = true; editing = null;
@@ -493,6 +499,50 @@ async function loadBlog() {
   try { [blogPosts, blogSeries, site] = await Promise.all([listPosts(ghAuth()), listSeries(ghAuth()), getSite(ghAuth())]); renderSiteEdit(); renderBlogList(); }
   catch (e) { console.error(e); $('blog-state').textContent = explainGhError(e); }
 }
+// ---------- Organisation du blog : ordre et affichage des parties, ordre des séries et des photos ----------
+const SECTIONS = { series: 'Séries', words: 'Textes (Words)', photos: 'Photos' };
+let layout = null;
+function renderLayout() {
+  const lo = site.layout || {};
+  const known = (lo.sections || []).filter(x => SECTIONS[x.id]);
+  const sections = [...known, ...Object.keys(SECTIONS).filter(id => !known.some(x => x.id === id)).map(id => ({ id, show: true }))];
+  const names = [...new Set(blogPosts.filter(p => p.series).map(p => p.series))];
+  const last = n => blogPosts.filter(p => p.series === n).reduce((m, p) => (p.date > m ? p.date : m), '');
+  const order = lo.seriesOrder || [];
+  names.sort((a, b) => {
+    const ia = order.indexOf(a), ib = order.indexOf(b);
+    if (ia >= 0 || ib >= 0) return (ia < 0 ? 1e9 : ia) - (ib < 0 ? 1e9 : ib);
+    return last(b).localeCompare(last(a));
+  });
+  layout = { sections, series: names, photoOrder: lo.photoOrder || 'recent' };
+  drawLayout();
+}
+function drawLayout() {
+  const row = (label, i, n, extra = '') => `<div class="order-row${extra.includes('data-off') ? ' off' : ''}" data-i="${i}">${extra.replace('data-off', '')}<span>${esc(label)}</span><button data-d="-1" ${i === 0 ? 'disabled' : ''} aria-label="Monter">↑</button><button data-d="1" ${i === n - 1 ? 'disabled' : ''} aria-label="Descendre">↓</button></div>`;
+  const S = layout.sections;
+  $('lo-sections').innerHTML = S.map((x, i) => row(SECTIONS[x.id], i, S.length, `<input type="checkbox" ${x.show ? 'checked' : ''} aria-label="Afficher">${x.show ? '' : 'data-off'}`)).join('');
+  $('lo-series').innerHTML = layout.series.map((n, i) => row(n, i, layout.series.length)).join('');
+  $('lo-series').hidden = $('lo-series-h').hidden = layout.series.length < 2;
+  $('lo-photos').value = layout.photoOrder;
+  const move = (arr, i, d) => { const j = i + d; [arr[i], arr[j]] = [arr[j], arr[i]]; drawLayout(); };
+  $('lo-sections').querySelectorAll('.order-row').forEach(r => {
+    const i = +r.dataset.i;
+    r.querySelectorAll('button').forEach(b => b.onclick = () => move(S, i, +b.dataset.d));
+    r.querySelector('input').onchange = e => { S[i].show = e.target.checked; drawLayout(); };
+  });
+  $('lo-series').querySelectorAll('.order-row').forEach(r => r.querySelectorAll('button').forEach(b => b.onclick = () => move(layout.series, +r.dataset.i, +b.dataset.d)));
+}
+$('lo-photos').onchange = () => { layout.photoOrder = $('lo-photos').value; };
+$('lo-save').onclick = async () => {
+  const value = { sections: layout.sections, seriesOrder: layout.series, photoOrder: layout.photoOrder };
+  busy(true, 'Enregistrement…');
+  try {
+    site = await saveSite({ ...ghAuth(), mutate: s => ({ ...s, layout: value }), message: 'Organisation du blog modifiée' });
+    toast('Organisation enregistrée : en ligne dans une minute environ');
+  } catch (e) { console.error(e); toast(explainGhError(e)); }
+  finally { busy(false); }
+};
+
 // ---------- Page d'accueil du blog et textes libres ----------
 const DEFAULT_TAGLINE = 'Every frame has two sides:\nthe one you see, and the one I felt.';
 let siteTheme = 'logo', siteFonts = {}, textEditing = null;
@@ -515,7 +565,18 @@ function renderSiteEdit() {
     sel.onchange = () => { siteFonts[role] = sel.value; fontDemo(); };
   }
   fontDemo();
-  renderSwatches($('si-theme'), siteTheme, k => { siteTheme = k; });
+  // couleurs liées : l'app suit celles du blog (case cochée par défaut)
+  $('si-theme-app').checked = settings.get('themeLink', '1') === '1';
+  $('si-theme-app').onchange = () => {
+    settings.set('themeLink', $('si-theme-app').checked ? '1' : '0');
+    if ($('si-theme-app').checked) { settings.set('theme', siteTheme); applyTheme(siteTheme); renderSettings(); }
+  };
+  if ($('si-theme-app').checked && site.theme && settings.get('theme', 'logo') !== site.theme) { settings.set('theme', site.theme); applyTheme(site.theme); renderSettings(); }
+  renderSwatches($('si-theme'), siteTheme, k => {
+    siteTheme = k;
+    if ($('si-theme-app').checked) { settings.set('theme', k); applyTheme(k); } // l'app change tout de suite
+  });
+  renderLayout();
   renderTexts();
 }
 $('si-save').onclick = async () => {
