@@ -1,13 +1,13 @@
 import { analyzeImage, sampleImage } from './analyze.js';
-import { interpret, SCORE_LABELS } from './advice.js';
-import { makeCaptions, guessSubject, SUBJECTS } from './captions.js';
+import { interpret, guessSubject, SCORE_LABELS } from './advice.js';
+import { makeCaptions, SUBJECTS } from './captions.js';
 import { readExif, formatExif } from './exif.js';
 import { renderPreview } from './render.js';
 import { askClaude, explainError } from './ai.js';
 import { savePhoto, getPhoto, listPhotos, deletePhoto, settings } from './store.js';
 import { publishPost, checkAccess, blogUrl, explainGhError, listPosts, updatePost, deletePost } from './github.js';
 
-export const APP_V = '1.2.0';
+export const APP_V = '1.3.0';
 const BLOG_REPO = 'FBS-STUDIOS/from-both-sides-photography';
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -84,12 +84,14 @@ async function analyzeFile(file) {
   const small = await loadImage(URL.createObjectURL(blob));
   const measures = analyzeImage(small);
   delete measures.hist;
-  const advice = interpret(measures, exif);
+  const first = interpret(measures, exif);
+  const subject = guessSubject(first.style, measures);
+  const advice = interpret(measures, exif, subject);
   const thumb = sampleThumb(small);
   const rec = {
     id: Date.now() + '-' + Math.random().toString(36).slice(2, 7),
     date: Date.now(), name: file.name, blob, thumb, exif, measures, advice,
-    subject: guessSubject(advice.style), seed: 0,
+    subject, seed: 0,
     fields: { place: settings.get('place'), series: settings.get('series'), num: settings.get('num') },
     ai: null
   };
@@ -108,6 +110,7 @@ function sampleThumb(img) {
 async function openRecord(rec) {
   const img = await loadImage(URL.createObjectURL(rec.blob));
   cur = { ...rec, img };
+  cur.advice = interpret(cur.measures, cur.exif, cur.subject); // recette toujours à jour
   for (const k in cache) delete cache[k];
   $('drop').hidden = true; $('result').hidden = false;
   show('analyse');
@@ -192,7 +195,13 @@ function renderCaptionFields() {
   $('f-lesson').placeholder = cur.advice.ameliorer[0] ? 'Ex. : ' + cur.advice.ameliorer[0] : 'Ex. : attendre une lumière plus rasante';
   $('after-state').textContent = cur.after ? 'Version retouchée ajoutée : le blog montrera l\'avant/après.' : 'Sans version retouchée, le blog montre seulement cette photo.';
   $('subjects').innerHTML = SUBJECTS.map(([k, l]) => `<button class="chip${k === cur.subject ? ' on' : ''}" data-k="${k}">${l}</button>`).join('');
-  $('subjects').querySelectorAll('button').forEach(b => b.onclick = () => { cur.subject = b.dataset.k; renderCaptionFields(); renderCaptions(); persist(); });
+  $('subjects').querySelectorAll('button').forEach(b => b.onclick = () => {
+    cur.subject = b.dataset.k;
+    cur.advice = interpret(cur.measures, cur.exif, cur.subject); // la recette dépend du sujet
+    delete cache.edit; renderAnalysis(); if (mode === 'edit') setMode('edit');
+    renderCaptionFields(); renderCaptions(); persist();
+    toast('Recette adaptée au sujet');
+  });
 }
 function renderCaptions() {
   const caps = makeCaptions({ style: cur.advice.style, subject: cur.subject, place: cur.fields.place, series: cur.fields.series, number: cur.fields.num, seed: cur.seed });

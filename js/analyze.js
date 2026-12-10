@@ -28,6 +28,8 @@ export function analyzeImage(img) {
   let sumL = 0, sumL2 = 0, sumS = 0, sumC = 0;
   let neutralRB = 0, neutralG = 0, neutralN = 0;
   let warmLightPx = 0;
+  // Familles de couleurs : peau, végétation, bleu (ciel/eau), lumière dorée
+  let skinN = 0, skinL = 0, skinX = 0, skinY = 0, greenN = 0, greenL = 0, blueN = 0, goldN = 0;
 
   for (let i = 0, p = 0; i < N; i++, p += 4) {
     const r = data[p], g = data[p + 1], b = data[p + 2];
@@ -40,6 +42,11 @@ export function analyzeImage(img) {
     sumL += l; sumL2 += l * l; sumS += sat; sumC += chroma;
     if (l > 40 && l < 220 && sat < 0.22) { neutralRB += r - b; neutralG += g - (r + b) / 2; neutralN++; }
     if (l > 150 && r > b + 40 && sat > 0.35) warmLightPx++;
+    if (l > 60 && r > 95 && g > 40 && b > 20 && r > g && r > b && r - g > 20 && r - b < 150 && g > b * 0.9 && sat > 0.18 && sat < 0.6) {
+      skinN++; skinL += l; skinX += i % W; skinY += (i / W) | 0;
+    } else if (g > r + 8 && g > b && sat > 0.18 && l > 25) { greenN++; greenL += l; }
+    else if (b > r + 20 && b >= g - 5 && sat > 0.2 && l > 40) blueN++;
+    else if (r > g && g > b && sat > 0.35 && l > 90 && r - b > 60) goldN++;
   }
   const mean = sumL / N;
   const sd = Math.sqrt(Math.max(0, sumL2 / N - mean * mean));
@@ -143,6 +150,25 @@ export function analyzeImage(img) {
   // Sources lumineuses (nuit) : petits points très clairs
   const lightSpots = (warmLightPx / N);
 
+  // Luminosité par zone : sujet, bords, centre, sol (hors ciel), moitiés haute/basse
+  const zoneMean = pred => { let n = 0, s = 0; for (const b of blocks) { const x = (b.bx + 0.5) * B / W, y = (b.by + 0.5) * B / H; if (pred(b, x, y)) { n += b.n; s += b.mean * b.n; } } return n ? s / n : null; };
+  const zones = {
+    subject: zoneMean((b, x, y) => Math.hypot(x - cx, y - cy) < 0.18),
+    border: zoneMean((b, x, y) => Math.min(x, 1 - x, y, 1 - y) < 0.12),
+    center: zoneMean((b, x, y) => Math.abs(x - 0.5) < 0.25 && Math.abs(y - 0.5) < 0.25),
+    ground: zoneMean(b => !b.sky),
+    top: zoneMean((b, x, y) => y < 0.5),
+    bottom: zoneMean((b, x, y) => y >= 0.5)
+  };
+  // Hauteur vide en bas (zones lisses et sombres reliées au bord bas)
+  let botRows = 0;
+  for (let by = bh - 1; by >= 0; by--) {
+    let k = 0;
+    for (let bx = 0; bx < bw; bx++) { const b = blocks[by * bw + bx]; if (smooth(b)) k++; }
+    if (k >= bw * 0.9) botRows++; else break;
+  }
+  const emptyBottom = Math.min(1, botRows * B / H);
+
   return {
     width: img.naturalWidth || img.width, height: img.naturalHeight || img.height,
     aspect: (img.naturalWidth || img.width) / (img.naturalHeight || img.height),
@@ -152,7 +178,13 @@ export function analyzeImage(img) {
     skyFrac, skyTop, skyMean, skySat: skySat0,
     sharp, sharpMed,
     interest: { x: cx, y: cy }, balance,
-    lines, lightSpots,
+    lines, lightSpots, zones, emptyBottom,
+    colors: {
+      skin: skinN / N, skinMean: skinN ? skinL / skinN : null,
+      skinAt: skinN ? { x: skinX / skinN / W, y: skinY / skinN / H } : null,
+      green: greenN / N, greenMean: greenN ? greenL / greenN : null,
+      blue: blueN / N, gold: goldN / N
+    },
     hist: Array.from(hist)
   };
 }
