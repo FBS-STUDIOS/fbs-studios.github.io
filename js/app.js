@@ -8,7 +8,7 @@ import { savePhoto, getPhoto, listPhotos, deletePhoto, settings } from './store.
 import { publishPost, checkAccess, blogUrl, explainGhError, listPosts, updatePost, deletePost, listSeries, saveSeries, getSite, saveSite } from './github.js';
 import { applyTheme, renderSwatches, FONTS, loadFont } from './themes.js';
 
-export const APP_V = '2.5.0';
+export const APP_V = '2.6.0';
 const BLOG_REPO = 'FBS-STUDIOS/from-both-sides-photography';
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -48,6 +48,7 @@ function show(v) {
   document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.view === v));
   document.querySelectorAll('.view').forEach(s => s.classList.toggle('active', s.id === 'view-' + v));
   if (v === 'journal') renderJournal();
+  if (v === 'settings') loadStats();
   if (v === 'blog') { $('blog-open').href = blogUrl(settings.get('repo', BLOG_REPO)) || $('blog-open').href; if (!$('blog-manage').hidden) loadBlog(); }
   window.scrollTo(0, 0);
 }
@@ -794,6 +795,68 @@ $('s-clear').onclick = async () => {
   for (const p of await listPhotos()) await deletePhoto(p.id);
   toast('Journal vidé');
 };
+
+// ---------- Statistiques du blog (GoatCounter) ----------
+// Totaux : compteur public de GoatCounter (réglage « Allow adding visitor counts » à activer chez eux).
+// Détail (sources, pages) : API avec clé, gardée sur ce téléphone ; sinon le tableau de bord en ligne.
+const gcCode = () => settings.get('gc', '');
+function renderStatsForm() {
+  $('st-code').value = gcCode(); $('st-key').value = '';
+  $('st-key').placeholder = settings.get('gckey') ? 'clé enregistrée (…' + settings.get('gckey').slice(-4) + ')' : 'gardée sur ce téléphone';
+}
+$('st-save').onclick = async () => {
+  const code = $('st-code').value.trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\.goatcounter\.com.*$/, '');
+  if (code && !/^[a-z0-9-]{2,50}$/.test(code)) { toast('Code invalide : seulement lettres, chiffres et tirets'); return; }
+  settings.set('gc', code);
+  if ($('st-key').value.trim()) settings.set('gckey', $('st-key').value.trim());
+  renderStatsForm();
+  if (!ghAuth().token) { $('st-state').textContent = 'Code enregistré. Pour l\'activer sur le blog, ajoute aussi ton jeton GitHub ci-dessus.'; loadStats(); return; }
+  busy(true, 'Activation sur le blog…');
+  try {
+    site = await saveSite({ ...ghAuth(), mutate: s => ({ ...s, stats: code ? { goatcounter: code } : undefined }), message: code ? 'Statistiques activées' : 'Statistiques désactivées' });
+    toast(code ? 'Statistiques actives sur le blog dans une minute environ' : 'Statistiques désactivées');
+  } catch (e) { console.error(e); toast(explainGhError(e)); }
+  finally { busy(false); }
+  loadStats();
+};
+$('st-refresh').onclick = () => loadStats();
+async function loadStats() {
+  renderStatsForm();
+  const code = gcCode();
+  $('st-box').hidden = !code;
+  if (!code) { $('st-state').textContent = ''; return; }
+  if (!navigator.onLine) { $('st-state').textContent = 'Pas de réseau : les chiffres s\'afficheront une fois connecté.'; return; }
+  const base = `https://${code}.goatcounter.com`;
+  $('st-dash').href = base;
+  $('st-me').href = blogUrl(settings.get('repo', BLOG_REPO)) + '?nostats';
+  const counter = (path, start) => fetch(`${base}/counter/${encodeURIComponent(path)}.json${start ? '?start=' + start : ''}`).then(r => r.ok ? r.json().then(j => j.count) : (r.status === 404 ? '0' : Promise.reject(r.status)));
+  const cells = [['st-week', 'TOTAL', 'week'], ['st-month', 'TOTAL', 'month'], ['st-all', 'TOTAL', ''], ['st-share-m', 'partage', 'month'], ['st-share-all', 'partage', '']];
+  const res = await Promise.allSettled(cells.map(([, p, st]) => counter(p, st)));
+  let failed = 0;
+  res.forEach((r, i) => { $(cells[i][0]).textContent = r.status === 'fulfilled' ? r.value : '–'; if (r.status !== 'fulfilled') failed++; });
+  $('st-state').textContent = failed === cells.length
+    ? 'Chiffres indisponibles : vérifie le code, et active « Allow adding visitor counts on your website » dans les réglages de GoatCounter (Settings).'
+    : 'Les totaux sont mis à jour par GoatCounter environ toutes les 4 heures.';
+  // Détail : d'où viennent les visiteurs (Instagram, WhatsApp…) et pages les plus vues
+  const key = settings.get('gckey');
+  $('st-detail').innerHTML = '';
+  if (!key) return;
+  const start = new Date(Date.now() - 30 * 864e5).toISOString().slice(0, 10);
+  const api = p => fetch(`${base}/api/v0/${p}`, { headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' } }).then(r => r.ok ? r.json() : Promise.reject(r.status));
+  try {
+    const [refs, hits] = await Promise.all([api(`stats/toprefs?start=${start}&limit=6`), api(`stats/hits?start=${start}&limit=8`)]);
+    const li = (n, c) => `<li><span>${esc(n)}</span><b>${c}</b></li>`;
+    const pages = (hits.hits || []).filter(h => !h.event).slice(0, 5).map(h => li(h.title || h.path, h.count));
+    const shares = (hits.hits || []).filter(h => h.event).map(h => li(h.title || h.path, h.count));
+    $('st-detail').innerHTML = `<ul class="st-list">
+      <h3>D'où viennent les visiteurs (30 jours)</h3>${(refs.stats || []).map(r => li(r.name || 'Accès direct', r.count)).join('') || '<li><span>Pas encore de données</span></li>'}
+      <h3>Pages les plus vues</h3>${pages.join('') || '<li><span>Pas encore de données</span></li>'}
+      ${shares.length ? `<h3>Partages</h3>${shares.join('')}` : ''}</ul>`;
+  } catch (e) {
+    console.error(e);
+    $('st-detail').innerHTML = `<p class="fine">Le détail (sources, pages) n'est pas lisible depuis l'app ${e === 401 || e === 403 ? ': la clé API est refusée (elle doit avoir la permission de lecture des statistiques).' : 'pour le moment : retrouve-le dans le tableau de bord complet.'}</p>`;
+  }
+}
 
 // ---------- Phrase d'accueil, en anglais ou en français ----------
 const HOME_INTRO = {

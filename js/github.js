@@ -14,7 +14,10 @@ const b64FromBytes = bytes => {
 const b64FromText = t => b64FromBytes(new TextEncoder().encode(t));
 const textFromB64 = b => new TextDecoder().decode(Uint8Array.from(atob(b.replace(/\s/g, '')), c => c.charCodeAt(0)));
 
+// Auteur des commits faits depuis le téléphone : l'adresse anonyme GitHub, jamais l'e-mail du compte
+const AUTHOR = { name: 'KDWann1', email: 'KDWann1@users.noreply.github.com' };
 async function gh(method, url, token, body) {
+  if (body && (method === 'PUT' || method === 'DELETE') && url.includes('/contents/')) body = { ...body, author: AUTHOR, committer: AUTHOR };
   const r = await fetch(API + url, { method, headers: headers(token), body: body ? JSON.stringify(body) : undefined });
   if (!r.ok) {
     const e = new Error((await r.json().catch(() => ({}))).message || r.statusText);

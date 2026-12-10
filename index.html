@@ -267,6 +267,27 @@
       <p id="s-blog-state" class="fine"></p>
     </div>
     <div class="card">
+      <h2>Statistiques du blog</h2>
+      <p class="fine" style="margin-top:0">Avec GoatCounter : gratuit, sans cookies, rien à accepter pour les visiteurs. Crée un compte sur goatcounter.com, puis colle ici ton code (la partie avant « .goatcounter.com »).</p>
+      <label class="ctx">Code GoatCounter<input id="st-code" placeholder="fbs-photo" autocapitalize="off" autocomplete="off" spellcheck="false"></label>
+      <label class="ctx">Clé API GoatCounter (facultative, pour les sources)<input id="st-key" type="password" autocomplete="off" placeholder="gardée sur ce téléphone"></label>
+      <button id="st-save" class="btn">Enregistrer et activer sur le blog</button>
+      <div id="st-box" hidden>
+        <div class="stat-grid">
+          <div><b id="st-week">…</b><span>visites<br>7 jours</span></div>
+          <div><b id="st-month">…</b><span>visites<br>30 jours</span></div>
+          <div><b id="st-all">…</b><span>visites<br>au total</span></div>
+          <div><b id="st-share-m">…</b><span>partages<br>30 jours</span></div>
+          <div><b id="st-share-all">…</b><span>partages<br>au total</span></div>
+        </div>
+        <div id="st-detail"></div>
+        <a id="st-dash" class="btn ghost" target="_blank" rel="noopener">Tableau de bord complet ↗</a>
+        <a id="st-me" class="link" target="_blank" rel="noopener">Ne plus compter mes propres visites (sur ce navigateur)</a>
+        <button id="st-refresh" class="link">Actualiser</button>
+      </div>
+      <p id="st-state" class="fine"></p>
+    </div>
+    <div class="card">
       <h2>Captions par défaut</h2>
       <div class="fields">
         <label>Lieu<input id="s-place" placeholder="Paris"></label>
