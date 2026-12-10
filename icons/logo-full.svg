@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1760 1120" width="1760" height="1120">
+  <defs>
+    <clipPath id="tri"><polygon points="620,186 1140,186 620,706"/></clipPath>
+  </defs>
+  <rect width="1760" height="1120" fill="#f3f0e9"/>
+  <polygon points="620,186 1140,186 620,706" fill="#0d0d0b"/>
+  <g font-family="Georgia, 'Times New Roman', serif" font-size="250" text-anchor="middle" letter-spacing="-10">
+    <text x="880" y="524" fill="#0d0d0b">K1</text>
+    <text x="880" y="524" fill="#f3f0e9" clip-path="url(#tri)">K1</text>
+  </g>
+  <text x="878" y="855" font-family="Georgia, 'Times New Roman', serif" font-size="66" letter-spacing="10" text-anchor="middle" fill="#0d0d0b">FROM BOTH SIDES</text>
+  <text x="878" y="935" font-family="'Courier New', monospace" font-size="30" letter-spacing="8" text-anchor="middle" fill="#55524c">BY K1 · @FBSK1.VISUALS</text>
+</svg>

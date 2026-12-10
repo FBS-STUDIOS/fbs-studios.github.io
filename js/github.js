@@ -1,0 +1,75 @@
+// Publication d'une photo sur le blog : envoi dans le dépôt GitHub du blog.
+// Le jeton GitHub reste sur le téléphone et part seulement vers api.github.com.
+
+const API = 'https://api.github.com';
+
+function headers(token) {
+  return { Authorization: 'Bearer ' + token, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' };
+}
+const b64FromBytes = bytes => {
+  let s = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+  return btoa(s);
+};
+const b64FromText = t => b64FromBytes(new TextEncoder().encode(t));
+const textFromB64 = b => new TextDecoder().decode(Uint8Array.from(atob(b.replace(/\s/g, '')), c => c.charCodeAt(0)));
+
+async function gh(method, url, token, body) {
+  const r = await fetch(API + url, { method, headers: headers(token), body: body ? JSON.stringify(body) : undefined });
+  if (!r.ok) {
+    const e = new Error((await r.json().catch(() => ({}))).message || r.statusText);
+    e.status = r.status;
+    throw e;
+  }
+  return r.status === 204 ? null : r.json();
+}
+
+export function blogUrl(repo) {
+  const [owner, name] = (repo || '').split('/');
+  if (!owner || !name) return '';
+  return name.toLowerCase() === owner.toLowerCase() + '.github.io' ? `https://${name.toLowerCase()}/` : `https://${owner.toLowerCase()}.github.io/${name}/`;
+}
+
+export async function checkAccess({ token, repo }) {
+  const r = await gh('GET', `/repos/${repo}`, token);
+  if (!r.permissions || !r.permissions.push) throw Object.assign(new Error('Ce jeton ne peut pas écrire dans ' + repo), { status: 403 });
+  return r;
+}
+
+// post : { id, date, series, number, place, caption, camera, width, height }
+export async function publishPost({ token, repo, blob, post }) {
+  const path = `photos/${post.id}.jpg`;
+  const bytes = new Uint8Array(await blob.arrayBuffer());
+  await gh('PUT', `/repos/${repo}/contents/${path}`, token, {
+    message: `Photo : ${post.series || post.place || post.id}`,
+    content: b64FromBytes(bytes)
+  });
+  const entry = { ...post, image: path };
+  // posts.json : on relit et on réessaie une fois si le fichier a bougé entre-temps
+  for (let attempt = 0; attempt < 3; attempt++) {
+    let sha, list = [];
+    try {
+      const cur = await gh('GET', `/repos/${repo}/contents/posts.json`, token);
+      sha = cur.sha; list = JSON.parse(textFromB64(cur.content));
+    } catch (e) { if (e.status !== 404) throw e; }
+    list = list.filter(p => p.id !== entry.id);
+    list.unshift(entry);
+    try {
+      await gh('PUT', `/repos/${repo}/contents/posts.json`, token, {
+        message: `Article : ${post.series ? post.series + (post.number ? ' #' + post.number : '') : post.id}`,
+        content: b64FromText(JSON.stringify(list, null, 1) + '\n'),
+        ...(sha ? { sha } : {})
+      });
+      return blogUrl(repo) + '#p=' + encodeURIComponent(entry.id);
+    } catch (e) { if (e.status !== 409 && e.status !== 422) throw e; }
+  }
+  throw new Error('Le blog a été modifié en même temps, réessaie.');
+}
+
+export function explainGhError(e) {
+  if (!navigator.onLine) return 'Pas de réseau : publie quand tu seras connecté.';
+  if (e.status === 401) return 'Jeton GitHub refusé ou expiré : recrée-le et colle-le dans Réglages.';
+  if (e.status === 403) return 'Ce jeton n\'a pas le droit d\'écrire dans le dépôt du blog (permission Contents : Read and write).';
+  if (e.status === 404) return 'Dépôt du blog introuvable : vérifie son nom dans Réglages (ex. KDWann1/frombothsides).';
+  return e.message || 'Erreur inconnue.';
+}

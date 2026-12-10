@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="500 66 760 760" width="760" height="760">
+  <defs>
+    <clipPath id="tri"><polygon points="620,186 1140,186 620,706"/></clipPath>
+  </defs>
+  <rect x="500" y="66" width="760" height="760" fill="#f3f0e9"/>
+  <polygon points="620,186 1140,186 620,706" fill="#0d0d0b"/>
+  <g font-family="Georgia, 'Times New Roman', serif" font-size="250" text-anchor="middle" letter-spacing="-10">
+    <text x="880" y="524" fill="#0d0d0b">K1</text>
+    <text x="880" y="524" fill="#f3f0e9" clip-path="url(#tri)">K1</text>
+  </g>
+</svg>

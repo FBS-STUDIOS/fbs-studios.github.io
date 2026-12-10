@@ -1,0 +1,377 @@
+import { analyzeImage, sampleImage } from './analyze.js';
+import { interpret, SCORE_LABELS } from './advice.js';
+import { makeCaptions, guessSubject, SUBJECTS } from './captions.js';
+import { readExif, formatExif } from './exif.js';
+import { renderPreview } from './render.js';
+import { askClaude, explainError } from './ai.js';
+import { savePhoto, getPhoto, listPhotos, deletePhoto, settings } from './store.js';
+import { publishPost, checkAccess, blogUrl, explainGhError } from './github.js';
+
+export const APP_V = '1.0.0';
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+let cur = null;      // { id, img, measures, advice, exif, ai, subject, seed, fields }
+let mode = 'orig';
+const cache = {};    // canvases déjà calculés pour la photo courante
+
+// ---------- Utilitaires ----------
+function toast(msg) {
+  const t = $('toast'); t.textContent = msg; t.hidden = false;
+  clearTimeout(toast.t); toast.t = setTimeout(() => (t.hidden = true), 2200);
+}
+function busy(on, text = 'Analyse…') { $('busy').hidden = !on; $('busy-text').textContent = text; }
+const loadImage = src => new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = rej; i.src = src; });
+function toBlob(img, maxSide, q = 0.88) {
+  const s = Math.min(1, maxSide / Math.max(img.naturalWidth, img.naturalHeight));
+  const c = document.createElement('canvas');
+  c.width = Math.round(img.naturalWidth * s); c.height = Math.round(img.naturalHeight * s);
+  c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+  return new Promise(r => c.toBlob(r, 'image/jpeg', q));
+}
+async function copy(text) {
+  try { await navigator.clipboard.writeText(text); toast('Caption copiée'); }
+  catch { toast('Copie impossible : sélectionne le texte'); }
+}
+
+// ---------- Navigation ----------
+document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => show(b.dataset.view));
+function show(v) {
+  document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.view === v));
+  document.querySelectorAll('.view').forEach(s => s.classList.toggle('active', s.id === 'view-' + v));
+  if (v === 'journal') renderJournal();
+  window.scrollTo(0, 0);
+}
+
+// ---------- Réseau ----------
+function netState() {
+  const on = navigator.onLine;
+  $('net').textContent = on ? 'en ligne' : 'hors ligne';
+  $('net').classList.toggle('on', on);
+  updateAiButton();
+  if (cur) updatePublish();
+}
+addEventListener('online', netState); addEventListener('offline', netState);
+
+// ---------- Import ----------
+$('file').onchange = async e => {
+  const files = [...e.target.files];
+  e.target.value = '';
+  if (!files.length) return;
+  busy(true, files.length > 1 ? `Analyse de ${files.length} photos…` : 'Analyse…');
+  try {
+    let first = null;
+    for (const f of files) {
+      const rec = await analyzeFile(f);
+      if (!first) first = rec;
+    }
+    await openRecord(first);
+    if (files.length > 1) toast(`${files.length} photos ajoutées au journal`);
+  } catch (err) {
+    console.error(err);
+    toast('Impossible de lire cette photo');
+  } finally { busy(false); }
+};
+
+async function analyzeFile(file) {
+  const exif = await readExif(file);
+  const url = URL.createObjectURL(file);
+  const img = await loadImage(url);
+  const blob = await toBlob(img, 2000);
+  URL.revokeObjectURL(url);
+  const small = await loadImage(URL.createObjectURL(blob));
+  const measures = analyzeImage(small);
+  delete measures.hist;
+  const advice = interpret(measures, exif);
+  const thumb = sampleThumb(small);
+  const rec = {
+    id: Date.now() + '-' + Math.random().toString(36).slice(2, 7),
+    date: Date.now(), name: file.name, blob, thumb, exif, measures, advice,
+    subject: guessSubject(advice.style), seed: 0,
+    fields: { place: settings.get('place'), series: settings.get('series'), num: settings.get('num') },
+    ai: null
+  };
+  await savePhoto(rec);
+  return rec;
+}
+function sampleThumb(img) {
+  const s = 360 / Math.max(img.naturalWidth, img.naturalHeight);
+  const c = document.createElement('canvas');
+  c.width = Math.round(img.naturalWidth * s); c.height = Math.round(img.naturalHeight * s);
+  c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+  return c.toDataURL('image/jpeg', 0.75);
+}
+
+// ---------- Affichage d'une photo ----------
+async function openRecord(rec) {
+  const img = await loadImage(URL.createObjectURL(rec.blob));
+  cur = { ...rec, img };
+  for (const k in cache) delete cache[k];
+  $('drop').hidden = true; $('result').hidden = false;
+  show('analyse');
+  setMode('orig');
+  renderAnalysis();
+  renderCaptionFields();
+  renderCaptions();
+  renderAi();
+  updatePublish();
+}
+
+function setMode(m) {
+  mode = m;
+  document.querySelectorAll('.seg button').forEach(b => b.classList.toggle('on', b.dataset.mode === m));
+  const canvas = $('canvas');
+  let src;
+  if (m === 'orig') src = cache.orig ||= drawPlain(cur.img);
+  else if (m === 'edit') src = cache.edit ||= renderPreview(cur.img, cur.advice.preview, cur.measures.interest, cur.measures.skyTop || 0);
+  else src = cache.clip ||= drawClipping(cur.img);
+  canvas.width = src.width; canvas.height = src.height;
+  canvas.getContext('2d').drawImage(src, 0, 0);
+}
+function drawPlain(img) {
+  const s = Math.min(1, 1200 / Math.max(img.naturalWidth, img.naturalHeight));
+  const c = document.createElement('canvas');
+  c.width = Math.round(img.naturalWidth * s); c.height = Math.round(img.naturalHeight * s);
+  c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+  return c;
+}
+function drawClipping(img) {
+  const id = sampleImage(img, 1200);
+  const d = id.data;
+  for (let p = 0; p < d.length; p += 4) {
+    const l = 0.2126 * d[p] + 0.7152 * d[p + 1] + 0.0722 * d[p + 2];
+    if (l >= 250) { d[p] = 255; d[p + 1] = 40; d[p + 2] = 60; }
+    else if (l <= 6) { d[p] = 40; d[p + 1] = 110; d[p + 2] = 255; }
+    else { const g = l * 0.55; d[p] = d[p + 1] = d[p + 2] = g; }
+  }
+  const c = document.createElement('canvas');
+  c.width = id.width; c.height = id.height;
+  c.getContext('2d').putImageData(id, 0, 0);
+  return c;
+}
+document.querySelectorAll('.seg button').forEach(b => b.onclick = () => {
+  setMode(b.dataset.mode);
+  if (b.dataset.mode === 'clip') toast('Rouge : blanc brûlé · Bleu : noir bouché');
+});
+$('btn-thirds').onclick = () => { const t = $('thirds'); t.hidden = !t.hidden; $('btn-thirds').classList.toggle('on', !t.hidden); };
+$('btn-new').onclick = () => $('file').click();
+
+function fillList(id, items, empty) {
+  $(id).innerHTML = items.length ? items.map(x => `<li>${esc(x)}</li>`).join('') : `<li class="empty">${esc(empty)}</li>`;
+}
+function renderAnalysis() {
+  const a = cur.advice;
+  $('score').textContent = String(a.global).replace('.', ',');
+  $('verdict').textContent = a.verdict;
+  $('exif').textContent = [formatExif(cur.exif), `${cur.measures.width} × ${cur.measures.height}`, a.style.bw ? 'Noir et blanc' : ''].filter(Boolean).join(' · ');
+  $('meters').innerHTML = Object.entries(a.scores).map(([k, v]) => {
+    const cls = v >= 8 ? '' : v >= 6 ? 'mid' : 'low';
+    return `<div><div class="meter-top"><span>${SCORE_LABELS[k]}</span><b>${String(Math.round(v * 2) / 2).replace('.', ',')}</b></div><div class="bar"><i class="${cls}" style="width:${v * 10}%"></i></div></div>`;
+  }).join('');
+  fillList('forts', a.forts, 'Rien de marquant.');
+  fillList('ameliorer', a.ameliorer, 'Pas de défaut technique majeur.');
+  $('notes-wrap').hidden = !a.notes.length;
+  fillList('notes', a.notes, '');
+  $('recipe').innerHTML = a.recipe.length
+    ? a.recipe.map(s => `<li><span class="tool">${esc(s.outil)}</span><span class="set">${esc(s.reglage)}</span><span class="why">${esc(s.pourquoi)}</span></li>`).join('')
+    : '<li><span class="tool">Rien d\'indispensable</span><span class="why">La photo tient telle quelle.</span></li>';
+  fillList('prise', a.prise, '');
+}
+
+// ---------- Captions ----------
+function renderCaptionFields() {
+  $('f-place').value = cur.fields.place || '';
+  $('f-series').value = cur.fields.series || '';
+  $('f-num').value = cur.fields.num || '';
+  $('f-context').value = cur.fields.context || '';
+  $('f-post').value = cur.fields.post || '';
+  $('subjects').innerHTML = SUBJECTS.map(([k, l]) => `<button class="chip${k === cur.subject ? ' on' : ''}" data-k="${k}">${l}</button>`).join('');
+  $('subjects').querySelectorAll('button').forEach(b => b.onclick = () => { cur.subject = b.dataset.k; renderCaptionFields(); renderCaptions(); persist(); });
+}
+function renderCaptions() {
+  const caps = makeCaptions({ style: cur.advice.style, subject: cur.subject, place: cur.fields.place, series: cur.fields.series, number: cur.fields.num, seed: cur.seed });
+  $('captions').innerHTML = caps.map((c, i) => `<div class="cap">${esc(c)}<button class="chip use" data-use="${i}">Choisir</button><button class="chip" data-i="${i}">Copier</button></div>`).join('');
+  $('captions').querySelectorAll('[data-i]').forEach(b => b.onclick = () => copy(caps[+b.dataset.i]));
+  $('captions').querySelectorAll('[data-use]').forEach(b => b.onclick = () => useCaption(caps[+b.dataset.use]));
+  if (!cur.fields.post) { $('f-post').value = caps[0]; }
+}
+for (const [id, key] of [['f-place', 'place'], ['f-series', 'series'], ['f-num', 'num'], ['f-context', 'context'], ['f-post', 'post']]) {
+  $(id).oninput = () => { cur.fields[key] = key === 'post' ? $(id).value : $(id).value.trim(); if (key !== 'context' && key !== 'post') renderCaptions(); persist(); };
+}
+function useCaption(text) {
+  cur.fields.post = text; $('f-post').value = text; persist();
+  $('f-post').scrollIntoView({ behavior: 'smooth', block: 'center' });
+  toast('Caption choisie pour le blog');
+}
+$('btn-more').onclick = () => { cur.seed++; renderCaptions(); persist(); };
+
+let persistT;
+function persist() {
+  clearTimeout(persistT);
+  persistT = setTimeout(() => { const { img, ...rec } = cur; savePhoto(rec); }, 400);
+}
+
+// ---------- Avis IA ----------
+function updateAiButton() {
+  const b = $('btn-ai'); if (!b) return;
+  const key = settings.get('apikey');
+  b.disabled = !navigator.onLine || !key;
+  $('ai-status').textContent = !key ? 'Ajoute ta clé API dans Réglages pour activer l\'avis de Claude.'
+    : !navigator.onLine ? 'Pas de réseau : l\'analyse hors ligne ci-dessus reste disponible.'
+    : 'Environ 5 à 10 centimes par avis.';
+}
+$('btn-ai').onclick = async () => {
+  busy(true, 'Claude regarde ta photo…');
+  try {
+    const res = await askClaude({
+      apiKey: settings.get('apikey'), img: cur.img, measures: cur.measures, local: cur.advice,
+      exifText: formatExif(cur.exif),
+      context: { lieu: cur.fields.place, serie: cur.fields.series, numero: cur.fields.num, sujet: cur.subject, intention: cur.fields.context }
+    });
+    cur.ai = { ...res, date: Date.now() };
+    persist();
+    renderAi();
+    $('ai-result').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  } catch (e) {
+    console.error(e);
+    $('ai-status').textContent = explainError(e);
+  } finally { busy(false); }
+};
+function renderAi() {
+  updateAiButton();
+  const r = cur.ai;
+  if (!r) { $('ai-result').innerHTML = ''; $('btn-ai').textContent = 'Demander l\'avis de Claude'; return; }
+  $('btn-ai').textContent = 'Redemander un avis';
+  const li = arr => (arr || []).map(x => `<li>${esc(x)}</li>`).join('');
+  $('ai-result').innerHTML = `
+    <div class="ai-block">
+      <div class="hero" style="padding:0"><div class="score">${String(r.note).replace('.', ',')}<small>/10</small></div><p class="verdict">${esc(r.verdict)}</p></div>
+      <h2>Ce qui marche</h2><ul class="list ok">${li(r.points_forts)}</ul>
+      <h2>À améliorer</h2><ul class="list ko">${li(r.a_ameliorer)}</ul>
+      <h2>Recette Snapseed de Claude</h2>
+      <ol class="recipe">${(r.recette || []).map(s => `<li><span class="tool">${esc(s.outil)}</span><span class="set">${esc(s.reglage)}</span><span class="why">${esc(s.pourquoi)}</span></li>`).join('')}</ol>
+      <h2>Prochaine prise de vue</h2><ul class="list tip"><li>${esc(r.prochaine_prise)}</li></ul>
+      <h2>Captions de Claude</h2>
+      ${(r.captions || []).map((c, i) => `<div class="cap">${esc(c)}<button class="chip use" data-aiuse="${i}">Choisir</button><button class="chip" data-ai="${i}">Copier</button></div>`).join('')}
+    </div>`;
+  $('ai-result').querySelectorAll('[data-ai]').forEach(b => b.onclick = () => copy(r.captions[+b.dataset.ai]));
+  $('ai-result').querySelectorAll('[data-aiuse]').forEach(b => b.onclick = () => useCaption(r.captions[+b.dataset.aiuse]));
+}
+
+// ---------- Publication sur le blog ----------
+function updatePublish() {
+  const token = settings.get('ghtoken'), repo = settings.get('repo');
+  $('btn-publish').disabled = !navigator.onLine || !token || !repo;
+  if (cur && cur.published) {
+    $('btn-publish').textContent = 'Republier (mettre à jour)';
+    $('pub-status').innerHTML = `Publiée le ${new Date(cur.published.date).toLocaleDateString('fr-FR')} · <a href="${esc(cur.published.url)}" target="_blank" rel="noopener">voir l'article</a>`;
+    return;
+  }
+  $('btn-publish').textContent = 'Publier sur le blog';
+  $('pub-status').textContent = !token || !repo ? 'Ajoute le dépôt du blog et ton jeton GitHub dans Réglages.'
+    : !navigator.onLine ? 'Pas de réseau : tu pourras publier une fois connecté.'
+    : 'La photo et le texte seront visibles par tout le monde sur ton blog.';
+}
+$('btn-publish').onclick = async () => {
+  const text = $('f-post').value.trim();
+  if (!text) { toast('Écris ou choisis un texte'); return; }
+  busy(true, 'Publication sur le blog…');
+  try {
+    const post = {
+      id: cur.published ? cur.published.id : new Date().toISOString().slice(0, 10) + '-' + cur.id.split('-').pop(),
+      date: cur.published ? cur.published.postDate : new Date().toISOString(),
+      series: cur.fields.series || '', number: cur.fields.num || '', place: cur.fields.place || '',
+      caption: text, camera: $('f-cam').checked ? formatExif(cur.exif) : '',
+      width: cur.measures.width, height: cur.measures.height
+    };
+    const url = await publishPost({ token: settings.get('ghtoken'), repo: settings.get('repo'), blob: cur.blob, post });
+    const first = !cur.published;
+    cur.published = { id: post.id, postDate: post.date, url, date: Date.now() };
+    persist();
+    // numéro suivant pour la série par défaut
+    if (first && cur.fields.num && cur.fields.series === settings.get('series') && cur.fields.num === settings.get('num')) {
+      settings.set('num', String(+cur.fields.num + 1)); renderSettings();
+    }
+    updatePublish();
+    toast('Publiée ! En ligne dans une minute environ');
+  } catch (e) {
+    console.error(e);
+    $('pub-status').textContent = explainGhError(e);
+  } finally { busy(false); }
+};
+
+// ---------- Journal ----------
+async function renderJournal() {
+  const all = await listPhotos();
+  $('grid').innerHTML = all.length
+    ? all.map(p => `<button class="tile" data-id="${p.id}" style="background-image:url(${p.thumb})"><b>${String(p.advice.global).replace('.', ',')}</b>${p.ai ? '<span class="ai-dot" title="Avis de Claude"></span>' : ''}${p.published ? '<span class="pub">blog</span>' : ''}</button>`).join('')
+    : '<p class="fine">Aucune photo pour l\'instant.</p>';
+  $('grid').querySelectorAll('.tile').forEach(t => {
+    let timer;
+    t.onclick = async () => { busy(true, 'Ouverture…'); try { await openRecord(await getPhoto(t.dataset.id)); } finally { busy(false); } };
+    t.oncontextmenu = async e => {
+      e.preventDefault();
+      if (confirm('Retirer cette photo du journal ?')) { await deletePhoto(t.dataset.id); renderJournal(); }
+    };
+    t.ontouchstart = () => { timer = setTimeout(() => t.oncontextmenu(new Event('x')), 650); };
+    t.ontouchend = t.ontouchmove = () => clearTimeout(timer);
+  });
+}
+
+// ---------- Réglages ----------
+function renderSettings() {
+  const key = settings.get('apikey');
+  $('s-key').value = '';
+  $('s-key-state').textContent = key ? `Clé enregistrée (…${key.slice(-4)}).` : 'Aucune clé enregistrée.';
+  $('s-place').value = settings.get('place');
+  $('s-series').value = settings.get('series');
+  $('s-num').value = settings.get('num');
+  $('s-repo').value = settings.get('repo', 'KDWann1/frombothsides');
+  $('s-token').value = '';
+  const tok = settings.get('ghtoken');
+  const url = blogUrl(settings.get('repo', 'KDWann1/frombothsides'));
+  $('s-blog-state').innerHTML = (tok ? `Jeton enregistré (…${esc(tok.slice(-4))}).` : 'Aucun jeton enregistré.') + (url ? ` · <a href="${esc(url)}" target="_blank" rel="noopener">ouvrir le blog</a>` : '');
+  $('version').textContent = 'Version ' + APP_V + ' · appui long sur une photo du journal pour la retirer.';
+}
+$('s-key-save').onclick = () => {
+  const v = $('s-key').value.trim();
+  if (!v.startsWith('sk-ant-')) { toast('Une clé commence par sk-ant-'); return; }
+  settings.set('apikey', v); renderSettings(); updateAiButton(); toast('Clé enregistrée');
+};
+$('s-blog-save').onclick = async () => {
+  const repo = $('s-repo').value.trim().replace(/^https:\/\/github\.com\//, '').replace(/\/$/, '');
+  const tok = $('s-token').value.trim() || settings.get('ghtoken');
+  if (!/^[\w.-]+\/[\w.-]+$/.test(repo)) { toast('Format attendu : compte/dépôt'); return; }
+  settings.set('repo', repo);
+  if (!tok) { renderSettings(); toast('Dépôt enregistré'); return; }
+  busy(true, 'Vérification…');
+  try {
+    await checkAccess({ token: tok, repo });
+    settings.set('ghtoken', tok); renderSettings(); toast('Jeton vérifié : tu peux publier');
+  } catch (e) { $('s-blog-state').textContent = explainGhError(e); }
+  finally { busy(false); if (cur) updatePublish(); }
+};
+$('s-token-del').onclick = () => { localStorage.removeItem('fbs.ghtoken'); renderSettings(); if (cur) updatePublish(); toast('Jeton supprimé'); };
+$('s-key-del').onclick = () => { localStorage.removeItem('fbs.apikey'); renderSettings(); updateAiButton(); toast('Clé supprimée'); };
+$('s-save').onclick = () => {
+  settings.set('place', $('s-place').value.trim());
+  settings.set('series', $('s-series').value.trim());
+  settings.set('num', $('s-num').value.trim());
+  toast('Enregistré');
+};
+$('s-clear').onclick = async () => {
+  if (!confirm('Vider tout le journal ? Les photos de ta photothèque ne sont pas touchées.')) return;
+  for (const p of await listPhotos()) await deletePhoto(p.id);
+  toast('Journal vidé');
+};
+
+// ---------- Démarrage ----------
+renderSettings();
+netState();
+if ('serviceWorker' in navigator && location.protocol === 'https:') {
+  navigator.serviceWorker.register('sw.js');
+  let reloaded = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (!reloaded) { reloaded = true; location.reload(); } });
+}
+// Pour les tests
+window.__fbs = { analyzeFile, openRecord };

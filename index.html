@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f3f0e9">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="apple-mobile-web-app-title" content="FBS Studio">
+<title>FBS Studio</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="top">
+  <div class="brand">
+    <img class="mark" src="icons/icon-192.png" alt="">
+    <div>
+      <div class="brand-name">FBS Studio</div>
+      <div class="brand-sub">From Both Sides by K</div>
+    </div>
+  </div>
+  <span id="net" class="pill">hors ligne</span>
+</header>
+
+<main>
+  <!-- ANALYSER -->
+  <section id="view-analyse" class="view active">
+    <label id="drop" class="drop">
+      <input id="file" type="file" accept="image/*" multiple hidden>
+      <span class="drop-diag" aria-hidden="true"></span>
+      <span class="drop-title">Choisir une photo</span>
+      <span class="drop-text">Depuis ta photothèque. L'analyse se fait sur le téléphone, même sans réseau.</span>
+    </label>
+
+    <div id="result" hidden>
+      <div class="stage">
+        <div class="stage-img">
+          <canvas id="canvas"></canvas>
+          <div id="thirds" class="thirds" hidden><i></i><i></i><i></i><i></i></div>
+        </div>
+        <div class="seg" role="tablist">
+          <button data-mode="orig" class="on">Originale</button>
+          <button data-mode="edit">Aperçu retouché</button>
+          <button data-mode="clip">Zones brûlées</button>
+        </div>
+        <div class="stage-tools">
+          <button id="btn-thirds" class="chip">Grille des tiers</button>
+          <button id="btn-new" class="chip">Autre photo</button>
+        </div>
+        <p id="exif" class="exif"></p>
+      </div>
+
+      <div class="card hero">
+        <div class="score"><span id="score"></span><small>/10</small></div>
+        <div>
+          <div class="eyebrow">Analyse hors ligne</div>
+          <p id="verdict" class="verdict"></p>
+        </div>
+      </div>
+      <div class="card">
+        <div id="meters" class="meters"></div>
+        <p class="fine">Hors ligne, la note juge la technique. L'émotion et l'histoire, c'est l'avis de Claude.</p>
+      </div>
+
+      <div class="card">
+        <h2>Ce qui marche</h2><ul id="forts" class="list ok"></ul>
+        <h2>À améliorer</h2><ul id="ameliorer" class="list ko"></ul>
+        <div id="notes-wrap"><h2>À noter</h2><ul id="notes" class="list note"></ul></div>
+      </div>
+
+      <div class="card">
+        <div class="card-head"><h2>Recette Snapseed</h2><span class="eyebrow">dans cet ordre</span></div>
+        <ol id="recipe" class="recipe"></ol>
+        <p class="fine">L'aperçu retouché est une approximation : les valeurs à appliquer sont celles de la recette.</p>
+      </div>
+
+      <div class="card">
+        <h2>Pour la prochaine prise de vue</h2>
+        <ul id="prise" class="list tip"></ul>
+      </div>
+
+      <div class="card">
+        <div class="card-head"><h2>Caption</h2><button id="btn-more" class="link">Autres idées</button></div>
+        <div class="fields">
+          <label>Lieu<input id="f-place" placeholder="Paris"></label>
+          <label>Série<input id="f-series" placeholder="Paris Series"></label>
+          <label class="small">N°<input id="f-num" inputmode="numeric" placeholder="1"></label>
+        </div>
+        <div id="subjects" class="chips"></div>
+        <div id="captions"></div>
+      </div>
+
+      <div class="card blog">
+        <div class="card-head"><h2>Publier sur le blog</h2><span class="eyebrow">avec réseau</span></div>
+        <p class="fine" style="margin-top:0">Publie la version finale : retouche dans Snapseed, enregistre, puis ouvre la photo retouchée ici.</p>
+        <label class="ctx">Texte publié (choisis une caption ci-dessus ou écris le tien)
+          <textarea id="f-post" rows="5"></textarea>
+        </label>
+        <label class="check"><input id="f-cam" type="checkbox" checked> Afficher les réglages de l'appareil</label>
+        <button id="btn-publish" class="btn">Publier sur le blog</button>
+        <p id="pub-status" class="fine"></p>
+      </div>
+
+      <div class="card ai">
+        <div class="card-head"><h2>Avis de Claude</h2><span class="eyebrow">avec réseau</span></div>
+        <label class="ctx">Ce que tu veux dire avec cette photo (facultatif)
+          <textarea id="f-context" rows="2" placeholder="Ex. : même immeuble que la photo couleur, je veux montrer le contraste…"></textarea>
+        </label>
+        <button id="btn-ai" class="btn">Demander l'avis de Claude</button>
+        <p id="ai-status" class="fine"></p>
+        <div id="ai-result"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- JOURNAL -->
+  <section id="view-journal" class="view">
+    <h1>Journal</h1>
+    <p class="fine">Les photos analysées restent sur ce téléphone.</p>
+    <div id="grid" class="grid"></div>
+  </section>
+
+  <!-- REGLAGES -->
+  <section id="view-settings" class="view">
+    <h1>Réglages</h1>
+    <div class="card">
+      <h2>Clé API Claude</h2>
+      <p class="fine">Nécessaire seulement pour l'avis de Claude. Crée-la sur console.anthropic.com (compte séparé de ton abonnement Claude, facturé à l'usage : quelques centimes par photo). Elle est gardée uniquement sur ce téléphone.</p>
+      <input id="s-key" type="password" autocomplete="off" placeholder="sk-ant-…">
+      <button id="s-key-save" class="btn">Enregistrer la clé</button>
+      <button id="s-key-del" class="link danger">Supprimer la clé</button>
+      <p id="s-key-state" class="fine"></p>
+    </div>
+    <div class="card">
+      <h2>Blog</h2>
+      <p class="fine">Pour publier depuis l'app, il faut un jeton GitHub limité au dépôt du blog (permission « Contents : Read and write »). Il est gardé uniquement sur ce téléphone.</p>
+      <label class="ctx">Dépôt du blog<input id="s-repo" placeholder="KDWann1/frombothsides"></label>
+      <label class="ctx" style="margin-top:8px">Jeton GitHub<input id="s-token" type="password" autocomplete="off" placeholder="github_pat_…"></label>
+      <button id="s-blog-save" class="btn">Enregistrer et vérifier</button>
+      <button id="s-token-del" class="link danger">Supprimer le jeton</button>
+      <p id="s-blog-state" class="fine"></p>
+    </div>
+    <div class="card">
+      <h2>Captions par défaut</h2>
+      <div class="fields">
+        <label>Lieu<input id="s-place" placeholder="Paris"></label>
+        <label>Série<input id="s-series" placeholder="Paris Series"></label>
+        <label class="small">N°<input id="s-num" inputmode="numeric" placeholder="1"></label>
+      </div>
+      <button id="s-save" class="btn ghost">Enregistrer</button>
+    </div>
+    <div class="card">
+      <h2>Installer sur l'iPhone</h2>
+      <p class="fine">Dans Safari : bouton Partager, puis « Sur l'écran d'accueil ». Une fois installée, l'app s'ouvre sans réseau.</p>
+      <button id="s-clear" class="link danger">Vider le journal</button>
+      <p id="version" class="fine"></p>
+    </div>
+  </section>
+</main>
+
+<nav class="tabs">
+  <button data-view="analyse" class="on"><span>◩</span>Analyser</button>
+  <button data-view="journal"><span>▦</span>Journal</button>
+  <button data-view="settings"><span>⚙</span>Réglages</button>
+</nav>
+
+<div id="toast" class="toast" hidden></div>
+<div id="busy" class="busy" hidden><div class="spinner"></div><p id="busy-text">Analyse…</p></div>
+
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
