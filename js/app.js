@@ -7,7 +7,7 @@ import { askClaude, explainError } from './ai.js';
 import { savePhoto, getPhoto, listPhotos, deletePhoto, settings } from './store.js';
 import { publishPost, checkAccess, blogUrl, explainGhError, listPosts, updatePost, deletePost, listSeries, saveSeries } from './github.js';
 
-export const APP_V = '2.1.1';
+export const APP_V = '2.1.2';
 const BLOG_REPO = 'FBS-STUDIOS/from-both-sides-photography';
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
