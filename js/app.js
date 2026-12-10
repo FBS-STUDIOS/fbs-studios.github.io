@@ -7,7 +7,7 @@ import { askClaude, explainError } from './ai.js';
 import { savePhoto, getPhoto, listPhotos, deletePhoto, settings } from './store.js';
 import { publishPost, checkAccess, blogUrl, explainGhError, listPosts, updatePost, deletePost, listSeries, saveSeries } from './github.js';
 
-export const APP_V = '2.1.2';
+export const APP_V = '2.1.3';
 const BLOG_REPO = 'FBS-STUDIOS/from-both-sides-photography';
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -508,6 +508,16 @@ function renderSettings() {
   $('s-blog-state').innerHTML = (tok ? `Jeton enregistré (…${esc(tok.slice(-4))}).` : 'Aucun jeton enregistré.') + (url ? ` · <a href="${esc(url)}" target="_blank" rel="noopener">ouvrir le blog</a>` : '');
   $('version').textContent = 'Version ' + APP_V + ' · appui long sur une photo du journal pour la retirer.';
 }
+// Recharge la dernière version en ligne (ne touche ni au journal, ni à la clé, ni au jeton)
+$('s-update').onclick = async () => {
+  if (!navigator.onLine) { toast('Pas de réseau : réessaie une fois connecté'); return; }
+  busy(true, 'Mise à jour…');
+  try {
+    for (const r of await navigator.serviceWorker?.getRegistrations?.() || []) await r.unregister();
+    for (const k of await caches.keys()) await caches.delete(k);
+  } catch (e) { console.error(e); }
+  location.reload();
+};
 $('s-key-save').onclick = () => {
   const v = $('s-key').value.trim();
   if (!v.startsWith('sk-ant-')) { toast('Une clé commence par sk-ant-'); return; }
