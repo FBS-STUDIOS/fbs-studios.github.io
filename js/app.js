@@ -7,7 +7,7 @@ import { askClaude, explainError } from './ai.js';
 import { savePhoto, getPhoto, listPhotos, deletePhoto, settings } from './store.js';
 import { publishPost, checkAccess, blogUrl, explainGhError, listPosts, updatePost, deletePost, listSeries, saveSeries } from './github.js';
 
-export const APP_V = '2.0.1';
+export const APP_V = '2.1.0';
 const BLOG_REPO = 'FBS-STUDIOS/from-both-sides-photography';
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -191,6 +191,7 @@ function renderCaptionFields() {
   $('f-context').value = cur.fields.context || '';
   $('f-title').value = cur.fields.title || '';
   $('f-text').value = cur.fields.text || '';
+  $('f-insta').value = cur.fields.insta || '';
   $('after-state').textContent = cur.after ? 'Version finale ajoutée : c\'est elle qui sera publiée.' : 'Pas de version finale : cette photo sera publiée telle quelle.';
   $('subjects').innerHTML = SUBJECTS.map(([k, l]) => `<button class="chip${k === cur.subject ? ' on' : ''}" data-k="${k}">${l}</button>`).join('');
   $('subjects').querySelectorAll('button').forEach(b => b.onclick = () => {
@@ -203,15 +204,21 @@ function renderCaptionFields() {
 }
 function renderCaptions() {
   const caps = makeCaptions({ style: cur.advice.style, subject: cur.subject, place: cur.fields.place, series: cur.fields.series, number: cur.fields.num, seed: cur.seed });
-  $('captions').innerHTML = caps.map((c, i) => `<div class="cap">${esc(c)}<button class="chip" data-i="${i}">Copier</button></div>`).join('');
+  $('captions').innerHTML = caps.map((c, i) => `<div class="cap">${esc(c)}<button class="chip use" data-use="${i}">Choisir</button><button class="chip" data-i="${i}">Copier</button></div>`).join('');
+  $('captions').querySelectorAll('[data-use]').forEach(b => b.onclick = () => useCaption(caps[+b.dataset.use]));
+  if (!cur.fields.insta) $('f-insta').value = caps[0];
   $('captions').querySelectorAll('[data-i]').forEach(b => b.onclick = () => copy(caps[+b.dataset.i]));
 }
-const FREE = ['context', 'title', 'text'];
-for (const [id, key] of [['f-place', 'place'], ['f-series', 'series'], ['f-num', 'num'], ['f-context', 'context'], ['f-title', 'title'], ['f-text', 'text']]) {
+const FREE = ['context', 'title', 'text', 'insta'];
+for (const [id, key] of [['f-place', 'place'], ['f-series', 'series'], ['f-num', 'num'], ['f-context', 'context'], ['f-title', 'title'], ['f-text', 'text'], ['f-insta', 'insta']]) {
   $(id).oninput = () => { cur.fields[key] = FREE.includes(key) ? $(id).value : $(id).value.trim(); if (!FREE.includes(key)) renderCaptions(); persist(); };
 }
 // Les captions servent à Instagram : on les copie
-function useCaption(text) { copy(text); }
+function useCaption(text) {
+  cur.fields.insta = text; $('f-insta').value = text; persist();
+  $('f-insta').scrollIntoView({ behavior: 'smooth', block: 'center' });
+  toast('Caption choisie pour Instagram');
+}
 $('f-after').onchange = async () => {
   const f = $('f-after').files[0]; if (!f) return;
   try {
@@ -270,58 +277,96 @@ function renderAi() {
       <ol class="recipe">${(r.recette || []).map(s => `<li><span class="tool">${esc(s.outil)}</span><span class="set">${esc(s.reglage)}</span><span class="why">${esc(s.pourquoi)}</span></li>`).join('')}</ol>
       <h2>Prochaine prise de vue</h2><ul class="list tip"><li>${esc(r.prochaine_prise)}</li></ul>
       <h2>Captions de Claude</h2>
-      ${(r.captions || []).map((c, i) => `<div class="cap">${esc(c)}<button class="chip" data-ai="${i}">Copier</button></div>`).join('')}
+      ${(r.captions || []).map((c, i) => `<div class="cap">${esc(c)}<button class="chip use" data-aiuse="${i}">Choisir</button><button class="chip" data-ai="${i}">Copier</button></div>`).join('')}
     </div>`;
   $('ai-result').querySelectorAll('[data-ai]').forEach(b => b.onclick = () => copy(r.captions[+b.dataset.ai]));
+  $('ai-result').querySelectorAll('[data-aiuse]').forEach(b => b.onclick = () => useCaption(r.captions[+b.dataset.aiuse]));
 }
 
-// ---------- Publication sur le blog ----------
+// ---------- Publication : blog, Instagram, ou les deux ----------
 function updatePublish() {
   const token = settings.get('ghtoken'), repo = settings.get('repo', BLOG_REPO);
-  $('btn-publish').disabled = !navigator.onLine || !token || !repo;
-  if (cur && cur.published) {
-    $('btn-publish').textContent = 'Republier (mettre à jour)';
-    $('pub-status').innerHTML = `Publiée le ${new Date(cur.published.date).toLocaleDateString('fr-FR')} · <a href="${esc(cur.published.url)}" target="_blank" rel="noopener">voir l'article</a>`;
-    return;
-  }
-  $('btn-publish').textContent = 'Publier sur le blog';
-  $('pub-status').textContent = !token || !repo ? 'Ajoute le dépôt du blog et ton jeton GitHub dans les réglages (3 appuis sur le logo).'
-    : !navigator.onLine ? 'Pas de réseau : tu pourras publier une fois connecté.'
-    : 'La photo et le texte seront visibles par tout le monde sur ton blog.';
+  const blogOk = navigator.onLine && token && repo;
+  $('btn-blog').disabled = $('btn-both').disabled = !blogOk;
+  $('btn-blog').textContent = cur && cur.published ? 'Mettre à jour le blog' : 'Blog seulement';
+  const lines = [];
+  if (cur && cur.published) lines.push(`Sur le blog depuis le ${new Date(cur.published.date).toLocaleDateString('fr-FR')} · <a href="${esc(cur.published.url)}" target="_blank" rel="noopener">voir</a>`);
+  if (cur && cur.instagram) lines.push(`Envoyée vers Instagram le ${new Date(cur.instagram.date).toLocaleDateString('fr-FR')}`);
+  if (!lines.length) lines.push(!token || !repo ? 'Pour le blog : ajoute ton jeton GitHub dans les réglages (3 appuis sur le logo). Instagram marche sans.'
+    : !navigator.onLine ? 'Pas de réseau : le blog attendra que tu sois connecté.'
+    : 'La photo et le texte seront visibles par tout le monde.');
+  $('pub-status').innerHTML = lines.join('<br>');
 }
-$('btn-publish').onclick = async () => {
-  const title = (cur.fields.title || '').trim();
+const finalBlob = () => cur.after || cur.blob;
+
+async function publishBlog() {
+  const post = {
+    id: cur.published ? cur.published.id : new Date().toISOString().slice(0, 10) + '-' + cur.id.split('-').pop(),
+    date: cur.published ? cur.published.postDate : new Date().toISOString(),
+    series: cur.fields.series || '', number: cur.fields.num || '', place: cur.fields.place || '',
+    title: (cur.fields.title || '').trim(), text: (cur.fields.text || '').trim(),
+    camera: $('f-cam').checked ? formatExif(cur.exif) : '',
+    width: cur.measures.width, height: cur.measures.height
+  };
+  const url = await publishPost({ token: settings.get('ghtoken'), repo: settings.get('repo', BLOG_REPO), blob: finalBlob(), post });
+  const first = !cur.published;
+  cur.published = { id: post.id, postDate: post.date, url, date: Date.now() };
+  persist();
+  // numéro suivant pour la série par défaut
+  if (first && cur.fields.num && cur.fields.series === settings.get('series') && cur.fields.num === settings.get('num')) {
+    settings.set('num', String(+cur.fields.num + 1)); renderSettings();
+  }
+}
+
+// Instagram n'accepte pas de publication directe depuis une app web :
+// on copie la caption puis on ouvre le menu Partager de l'iPhone avec la photo.
+// Doit être appelé directement dans le geste (appui), sans attente avant.
+async function shareInstagram() {
+  const text = $('f-insta').value.trim();
+  const clip = text && navigator.clipboard ? navigator.clipboard.writeText(text).catch(() => null) : Promise.resolve();
+  const file = new File([finalBlob()], (cur.fields.series || 'fbs').replace(/[^\w-]+/g, '-') + '-' + (cur.fields.num || '1') + '.jpg', { type: 'image/jpeg' });
+  if (navigator.canShare && navigator.canShare({ files: [file] })) {
+    await clip;
+    try { await navigator.share({ files: [file] }); }
+    catch (e) { if (e.name === 'AbortError') return false; throw e; }
+  } else {
+    // Ordinateur : on télécharge la photo, à envoyer ensuite sur le téléphone
+    const a = document.createElement('a'); a.href = URL.createObjectURL(file); a.download = file.name; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    await clip;
+    toast('Photo téléchargée et caption copiée : Instagram se publie depuis le téléphone');
+  }
+  cur.instagram = { date: Date.now() }; persist();
+  return true;
+}
+
+$('btn-blog').onclick = async () => {
   busy(true, 'Publication sur le blog…');
-  try {
-    const post = {
-      id: cur.published ? cur.published.id : new Date().toISOString().slice(0, 10) + '-' + cur.id.split('-').pop(),
-      date: cur.published ? cur.published.postDate : new Date().toISOString(),
-      series: cur.fields.series || '', number: cur.fields.num || '', place: cur.fields.place || '',
-      title, text: (cur.fields.text || '').trim(),
-      camera: $('f-cam').checked ? formatExif(cur.exif) : '',
-      width: cur.measures.width, height: cur.measures.height
-    };
-    const url = await publishPost({ token: settings.get('ghtoken'), repo: settings.get('repo', BLOG_REPO), blob: cur.after || cur.blob, post });
-    const first = !cur.published;
-    cur.published = { id: post.id, postDate: post.date, url, date: Date.now() };
-    persist();
-    // numéro suivant pour la série par défaut
-    if (first && cur.fields.num && cur.fields.series === settings.get('series') && cur.fields.num === settings.get('num')) {
-      settings.set('num', String(+cur.fields.num + 1)); renderSettings();
-    }
-    updatePublish();
-    toast('Publiée ! En ligne dans une minute environ');
-  } catch (e) {
-    console.error(e);
-    $('pub-status').textContent = explainGhError(e);
-  } finally { busy(false); }
+  try { await publishBlog(); toast('Sur le blog ! En ligne dans une minute environ'); }
+  catch (e) { console.error(e); $('pub-status').textContent = explainGhError(e); }
+  finally { busy(false); updatePublish(); }
+};
+$('btn-insta').onclick = async () => {
+  try { if (await shareInstagram()) toast('Caption copiée : colle-la dans Instagram'); }
+  catch (e) { console.error(e); toast('Partage impossible : ' + (e.message || e)); }
+  updatePublish();
+};
+$('btn-both').onclick = async () => {
+  // Instagram d'abord : le menu Partager doit s'ouvrir tout de suite après l'appui
+  let shared = false;
+  try { shared = await shareInstagram(); }
+  catch (e) { console.error(e); toast('Partage Instagram impossible, publication sur le blog seulement'); }
+  busy(true, 'Publication sur le blog…');
+  try { await publishBlog(); toast(shared ? 'Sur le blog, et caption prête pour Instagram' : 'Sur le blog ! (Instagram annulé)'); }
+  catch (e) { console.error(e); $('pub-status').textContent = explainGhError(e); }
+  finally { busy(false); updatePublish(); }
 };
 
 // ---------- Journal ----------
 async function renderJournal() {
   const all = await listPhotos();
   $('grid').innerHTML = all.length
-    ? all.map(p => `<button class="tile" data-id="${p.id}" style="background-image:url(${p.thumb})"><b>${String(p.advice.global).replace('.', ',')}</b>${p.ai ? '<span class="ai-dot" title="Avis de Claude"></span>' : ''}${p.published ? '<span class="pub">blog</span>' : ''}</button>`).join('')
+    ? all.map(p => `<button class="tile" data-id="${p.id}" style="background-image:url(${p.thumb})"><b>${String(p.advice.global).replace('.', ',')}</b>${p.ai ? '<span class="ai-dot" title="Avis de Claude"></span>' : ''}${p.published || p.instagram ? `<span class="pub">${[p.published ? 'blog' : '', p.instagram ? 'insta' : ''].filter(Boolean).join(' · ')}</span>` : ''}</button>`).join('')
     : '<p class="fine">Aucune photo pour l\'instant.</p>';
   $('grid').querySelectorAll('.tile').forEach(t => {
     let timer;

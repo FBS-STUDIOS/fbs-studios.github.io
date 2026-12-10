@@ -96,21 +96,31 @@
       </div>
 
       <div class="card blog">
-        <div class="card-head"><h2>Partager sur le blog</h2><span class="eyebrow">avec réseau</span></div>
-        <p class="fine" style="margin-top:0">Ton espace : la photo, et ce que tu as envie d'en dire. Aucune note n'est publiée. La série et le n° viennent de la carte Caption ci-dessus.</p>
+        <div class="card-head"><h2>Publier</h2></div>
+        <p class="fine" style="margin-top:0">Retouches finies ? Ajoute la version finale, puis choisis où la publier. La série et le n° viennent de la carte Caption ci-dessus.</p>
+        <label class="ctx">1. Version finale retouchée (sinon, c'est cette photo qui est publiée)
+          <input id="f-after" type="file" accept="image/*">
+        </label>
+        <p id="after-state" class="fine"></p>
+        <h3 class="pub-h">Pour le blog</h3>
         <label class="ctx">Titre (facultatif)
           <input id="f-title" placeholder="Ex. : Between two lights">
         </label>
         <label class="ctx">Ce que tu veux dire (facultatif)
           <textarea id="f-text" rows="4" placeholder="Ce que tu as ressenti, ce qui t'a arrêté, l'histoire derrière la photo…"></textarea>
         </label>
-        <label class="ctx">Version finale retouchée (sinon, c'est cette photo qui est publiée)
-          <input id="f-after" type="file" accept="image/*">
-        </label>
-        <p id="after-state" class="fine"></p>
         <label class="check"><input id="f-cam" type="checkbox" checked> Afficher les réglages de l'appareil</label>
-        <button id="btn-publish" class="btn">Publier sur le blog</button>
+        <h3 class="pub-h">Pour Instagram</h3>
+        <label class="ctx">Caption (choisis-en une ci-dessus ou écris la tienne)
+          <textarea id="f-insta" rows="4"></textarea>
+        </label>
+        <button id="btn-both" class="btn">Publier sur le blog et Instagram</button>
+        <div class="btn-row">
+          <button id="btn-blog" class="btn ghost">Blog seulement</button>
+          <button id="btn-insta" class="btn ghost">Instagram seulement</button>
+        </div>
         <p id="pub-status" class="fine"></p>
+        <p class="fine">Instagram : la caption est copiée, puis le menu Partager s'ouvre. Choisis Instagram, puis colle la caption au moment de publier.</p>
       </div>
 
       <div class="card ai">

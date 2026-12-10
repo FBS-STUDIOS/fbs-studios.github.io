@@ -119,6 +119,9 @@ main { padding: 14px 14px 24px; max-width: 640px; margin: 0 auto; }
 .fs[hidden] { display: none; }
 .fs img { max-width: 100vw; max-height: 100vh; object-fit: contain; }
 .fs button { position: absolute; top: calc(8px + env(safe-area-inset-top)); right: 12px; font-size: 38px; color: #efeae0; background: none; padding: 8px 12px; }
+.pub-h { font-size: 13px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); margin: 18px 0 2px; font-weight: 600; }
+.btn-row { display: flex; gap: 8px; }
+.btn-row .btn { flex: 1; font-size: 14px; }
 .btn.danger { background: transparent; color: var(--ko); border: 1px solid var(--ko); }
 .blist { display: grid; gap: 8px; margin-top: 12px; }
 .bitem { display: grid; grid-template-columns: 64px 1fr; gap: 12px; align-items: center; text-align: left; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 8px; }
