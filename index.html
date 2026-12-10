@@ -31,9 +31,10 @@
   <section id="view-analyse" class="view active">
     <label id="drop" class="drop">
       <input id="file" type="file" accept="image/*" multiple hidden>
-      <span class="drop-diag" aria-hidden="true"></span>
-      <span class="drop-title">Choisir une photo</span>
+      <span class="drop-face"><span class="drop-plus">+</span><span class="drop-title">Choisir une photo</span></span>
+      <span class="drop-face dark" aria-hidden="true"><span class="drop-plus">+</span><span class="drop-title">Choisir une photo</span></span>
     </label>
+    <p id="home-intro" class="home-intro">This is where I keep the photographs I don't want to lose in a feed. Streets, faces, nature, light: anything that makes me stop for a second. Some come alone, others come in series: small stories to walk through, one frame at a time.</p>
 
     <div id="result" hidden>
       <div class="stage">
@@ -146,6 +147,31 @@
     <h1>Mon blog</h1>
     <p class="fine">Ce qui est en ligne, lu directement sur GitHub : modifie ou supprime depuis n'importe quel téléphone.</p>
     <p id="blog-state" class="fine"></p>
+    <div id="site-box" hidden>
+      <div class="card">
+        <h2>Page d'accueil du blog</h2>
+        <label class="ctx">Phrase d'accroche (un retour à la ligne = une nouvelle ligne)
+          <textarea id="si-tagline" rows="2"></textarea>
+        </label>
+        <label class="ctx">Texte de présentation (facultatif, sous l'accroche)
+          <textarea id="si-about" rows="3" placeholder="Quelques mots sur toi, ta façon de photographier… Laisse vide pour ne rien afficher."></textarea>
+        </label>
+        <p class="ctx" style="margin-bottom:6px">Couleurs du blog</p>
+        <div id="si-theme" class="swatches"></div>
+        <button id="si-save" class="btn">Enregistrer la page d'accueil</button>
+      </div>
+      <div class="card">
+        <div class="card-head"><h2>Textes libres</h2><button id="tx-new" class="chip">+ Nouveau texte</button></div>
+        <p class="fine" style="margin-top:0">Des mots sans photo : une pensée, un souvenir, ce que tu veux. Ils apparaissent dans « Words » sur le blog.</p>
+        <div id="tx-list" class="blist"></div>
+        <div id="tx-edit" hidden>
+          <label class="ctx">Titre<input id="tx-title" placeholder="Ex. : Why I walk at night"></label>
+          <label class="ctx">Texte (sépare les paragraphes par une ligne vide)<textarea id="tx-body" rows="9"></textarea></label>
+          <button id="tx-save" class="btn">Publier le texte</button>
+          <div class="btn-row"><button id="tx-cancel" class="btn ghost">Annuler</button><button id="tx-del" class="btn ghost danger">Supprimer</button></div>
+        </div>
+      </div>
+    </div>
     <div id="series-box" hidden>
       <h2 class="sub">Séries</h2>
       <p class="fine">Une série, c'est un ensemble de photos qui racontent une histoire. Pour ajouter une photo à une série, donne-lui le même nom de série (et un n° pour l'ordre).</p>
@@ -200,6 +226,11 @@
         <label class="small">N°<input id="s-num" inputmode="numeric" placeholder="1"></label>
       </div>
       <button id="s-save" class="btn ghost">Enregistrer</button>
+    </div>
+    <div class="card">
+      <h2>Couleurs de l'app</h2>
+      <p class="fine" style="margin-top:0">Changement immédiat, sur ce téléphone seulement. Les couleurs du blog se choisissent dans « Mon blog ».</p>
+      <div id="s-theme" class="swatches"></div>
     </div>
     <div class="card">
       <h2>Installer sur l'iPhone</h2>

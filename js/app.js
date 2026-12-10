@@ -5,9 +5,10 @@ import { readExif, formatExif } from './exif.js';
 import { renderPreview } from './render.js';
 import { askClaude, explainError } from './ai.js';
 import { savePhoto, getPhoto, listPhotos, deletePhoto, settings } from './store.js';
-import { publishPost, checkAccess, blogUrl, explainGhError, listPosts, updatePost, deletePost, listSeries, saveSeries } from './github.js';
+import { publishPost, checkAccess, blogUrl, explainGhError, listPosts, updatePost, deletePost, listSeries, saveSeries, getSite, saveSite } from './github.js';
+import { applyTheme, renderSwatches } from './themes.js';
 
-export const APP_V = '2.1.3';
+export const APP_V = '2.2.0';
 const BLOG_REPO = 'FBS-STUDIOS/from-both-sides-photography';
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -112,7 +113,7 @@ async function openRecord(rec) {
   cur = { ...rec, img };
   cur.advice = interpret(cur.measures, cur.exif, cur.subject); // recette toujours à jour
   for (const k in cache) delete cache[k];
-  $('drop').hidden = true; $('result').hidden = false;
+  $('drop').hidden = true; $('home-intro').hidden = true; $('result').hidden = false;
   show('analyse');
   setMode('orig');
   renderAnalysis();
@@ -381,7 +382,7 @@ async function renderJournal() {
 }
 
 // ---------- Mon blog : modifier / supprimer les articles en ligne ----------
-let blogPosts = [], blogSeries = [], editing = null, newBlob = null;
+let blogPosts = [], blogSeries = [], site = {}, editing = null, newBlob = null;
 const ghAuth = () => ({ token: settings.get('ghtoken'), repo: settings.get('repo', BLOG_REPO) });
 const imgUrl = p => blogUrl(ghAuth().repo) + p.image + (p.v ? '?v=' + p.v : '');
 async function loadBlog() {
@@ -390,9 +391,73 @@ async function loadBlog() {
   if (!token) { $('blog-state').textContent = 'Ajoute ton jeton GitHub dans les réglages (appui long sur le logo) pour gérer ton blog.'; $('blog-list').innerHTML = ''; return; }
   if (!navigator.onLine) { $('blog-state').textContent = 'Pas de réseau : reviens ici une fois connecté.'; return; }
   $('blog-state').textContent = 'Chargement…';
-  try { [blogPosts, blogSeries] = await Promise.all([listPosts(ghAuth()), listSeries(ghAuth())]); renderBlogList(); }
+  try { [blogPosts, blogSeries, site] = await Promise.all([listPosts(ghAuth()), listSeries(ghAuth()), getSite(ghAuth())]); renderSiteEdit(); renderBlogList(); }
   catch (e) { console.error(e); $('blog-state').textContent = explainGhError(e); }
 }
+// ---------- Page d'accueil du blog et textes libres ----------
+const DEFAULT_TAGLINE = 'Every frame has two sides:\nthe one you see, and the one I felt.';
+let siteTheme = 'logo', textEditing = null;
+function renderSiteEdit() {
+  $('site-box').hidden = false;
+  $('si-tagline').value = site.tagline != null ? site.tagline : DEFAULT_TAGLINE;
+  $('si-about').value = site.about || '';
+  siteTheme = site.theme || 'logo';
+  renderSwatches($('si-theme'), siteTheme, k => { siteTheme = k; });
+  renderTexts();
+}
+$('si-save').onclick = async () => {
+  const tagline = $('si-tagline').value.trim(), about = $('si-about').value.trim();
+  busy(true, 'Enregistrement…');
+  try {
+    site = await saveSite({ ...ghAuth(), mutate: s => ({ ...s, tagline, about, theme: siteTheme }), message: 'Page d\'accueil modifiée' });
+    toast('Enregistré : en ligne dans une minute environ');
+  } catch (e) { console.error(e); toast(explainGhError(e)); }
+  finally { busy(false); }
+};
+function renderTexts() {
+  const texts = (site.texts || []).slice().sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+  $('tx-list').innerHTML = texts.length
+    ? texts.map(t => `<button class="bitem txt${textEditing && textEditing.id === t.id ? ' on' : ''}" data-id="${esc(t.id)}"><span><b>${esc(t.title || 'Sans titre')}</b><small>${new Date(t.date).toLocaleDateString('fr-FR')} · ${String(t.body || '').split(/\s+/).filter(Boolean).length} mots</small></span></button>`).join('')
+    : '<p class="fine">Aucun texte pour l\'instant.</p>';
+  $('tx-list').querySelectorAll('.bitem').forEach(b => b.onclick = () => editText(b.dataset.id));
+}
+function editText(id) {
+  textEditing = id ? (site.texts || []).find(t => t.id === id) : { id: null };
+  $('tx-title').value = textEditing.title || ''; $('tx-body').value = textEditing.body || '';
+  $('tx-del').hidden = !id; $('tx-save').textContent = id ? 'Mettre à jour le texte' : 'Publier le texte';
+  $('tx-edit').hidden = false; renderTexts();
+  $('tx-title').focus();
+}
+function closeText() { textEditing = null; $('tx-edit').hidden = true; renderTexts(); }
+$('tx-new').onclick = () => editText(null);
+$('tx-cancel').onclick = closeText;
+$('tx-save').onclick = async () => {
+  const title = $('tx-title').value.trim(), body = $('tx-body').value.trim();
+  if (!body) { toast('Le texte est vide'); return; }
+  const id = textEditing.id || new Date().toISOString().slice(0, 10) + '-' + Math.random().toString(36).slice(2, 7);
+  busy(true, 'Publication du texte…');
+  try {
+    site = await saveSite({ ...ghAuth(), message: `Texte : ${title || id}`, mutate: s => {
+      const texts = s.texts || [], old = texts.find(t => t.id === id);
+      const entry = { id, date: old ? old.date : new Date().toISOString(), title, body };
+      return { ...s, texts: old ? texts.map(t => t.id === id ? entry : t) : [entry, ...texts] };
+    } });
+    closeText();
+    toast('Texte en ligne dans une minute environ');
+  } catch (e) { console.error(e); toast(explainGhError(e)); }
+  finally { busy(false); }
+};
+$('tx-del').onclick = async () => {
+  if (!textEditing || !textEditing.id || !confirm('Supprimer ce texte du blog ?')) return;
+  const id = textEditing.id;
+  busy(true, 'Suppression…');
+  try {
+    site = await saveSite({ ...ghAuth(), message: `Texte supprimé : ${textEditing.title || id}`, mutate: s => ({ ...s, texts: (s.texts || []).filter(t => t.id !== id) }) });
+    closeText(); toast('Texte supprimé');
+  } catch (e) { console.error(e); toast(explainGhError(e)); }
+  finally { busy(false); }
+};
+
 function renderSeriesEdit() {
   const groups = {};
   for (const p of blogPosts) if (p.series) (groups[p.series] ||= []).push(p);
@@ -495,6 +560,7 @@ $('be-img').addEventListener('click', () => fullscreen($('be-img').src));
 
 // ---------- Réglages ----------
 function renderSettings() {
+  renderSwatches($('s-theme'), settings.get('theme', 'logo'), k => { settings.set('theme', k); applyTheme(k); });
   const key = settings.get('apikey');
   $('s-key').value = '';
   $('s-key-state').textContent = key ? `Clé enregistrée (…${key.slice(-4)}).` : 'Aucune clé enregistrée.';
@@ -551,6 +617,7 @@ $('s-clear').onclick = async () => {
 };
 
 // ---------- Démarrage ----------
+applyTheme(settings.get('theme', 'logo'));
 renderSettings();
 netState();
 if ('serviceWorker' in navigator && location.protocol === 'https:') {

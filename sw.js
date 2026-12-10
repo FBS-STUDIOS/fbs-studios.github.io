@@ -1,7 +1,7 @@
 // Garde l'app disponible hors ligne. Incrémenter VERSION à chaque mise à jour.
-const VERSION = 'fbs-2.1.3';
+const VERSION = 'fbs-2.2.0';
 const FILES = ['./', 'index.html', 'style.css', 'manifest.webmanifest',
-  'js/app.js', 'js/analyze.js', 'js/advice.js', 'js/captions.js', 'js/exif.js', 'js/render.js', 'js/ai.js', 'js/store.js', 'js/github.js',
+  'js/app.js', 'js/analyze.js', 'js/advice.js', 'js/captions.js', 'js/exif.js', 'js/render.js', 'js/ai.js', 'js/store.js', 'js/github.js', 'js/themes.js',
   'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png'];
 
 self.addEventListener('install', e => {

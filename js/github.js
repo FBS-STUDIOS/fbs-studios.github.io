@@ -88,6 +88,15 @@ export async function saveSeries({ token, repo, name, story, cover }) {
   return writeJson(token, repo, 'series.json', l => [...l.filter(x => x.name !== name), { name, story, cover }], `Série : ${name}`);
 }
 
+// Page d'accueil et textes libres : site.json = { tagline, about, theme, texts: [{ id, date, title, body }] }
+export async function getSite({ token, repo }) {
+  const { list } = await readJson(token, repo, 'site.json');
+  return Array.isArray(list) ? {} : list;
+}
+export async function saveSite({ token, repo, mutate, message }) {
+  return writeJson(token, repo, 'site.json', s => mutate(Array.isArray(s) ? {} : s), message);
+}
+
 export async function listPosts({ token, repo }) {
   return (await readPosts(token, repo)).list;
 }
