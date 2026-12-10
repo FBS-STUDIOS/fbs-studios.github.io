@@ -36,15 +36,28 @@ export async function checkAccess({ token, repo }) {
   return r;
 }
 
-// post : { id, date, series, number, place, caption, camera, width, height }
-export async function publishPost({ token, repo, blob, post }) {
-  const path = `photos/${post.id}.jpg`;
-  const bytes = new Uint8Array(await blob.arrayBuffer());
+// Envoie (ou remplace) un fichier binaire dans le dépôt
+async function putFile(token, repo, path, blob, message) {
+  let sha;
+  try { sha = (await gh('GET', `/repos/${repo}/contents/${path}`, token)).sha; } catch (e) { if (e.status !== 404) throw e; }
   await gh('PUT', `/repos/${repo}/contents/${path}`, token, {
-    message: `Photo : ${post.series || post.place || post.id}`,
-    content: b64FromBytes(bytes)
+    message, content: b64FromBytes(new Uint8Array(await blob.arrayBuffer())), ...(sha ? { sha } : {})
   });
+}
+const slug = s => (s || '').toLowerCase().normalize('NFD').replace(/[^a-z0-9]+/g, '-');
+// Même identifiant de sortie que le blog : jour + lieu
+export const outingId = post => post.date.slice(0, 10) + (post.place ? '-' + slug(post.place) : '');
+
+// post : { id, date, series, number, place, title, intention, lesson, camera, global, scores, forts, ameliorer, recipe, ai, width, height }
+// blob = photo affichée (retouchée si fournie), before = photo d'origine (facultatif)
+export async function publishPost({ token, repo, blob, before, post }) {
+  const path = `photos/${post.id}.jpg`;
+  await putFile(token, repo, path, blob, `Photo : ${post.title || post.id}`);
   const entry = { ...post, image: path };
+  if (before) {
+    entry.before = `photos/${post.id}-avant.jpg`;
+    await putFile(token, repo, entry.before, before, `Avant retouche : ${post.title || post.id}`);
+  }
   // posts.json : on relit et on réessaie une fois si le fichier a bougé entre-temps
   for (let attempt = 0; attempt < 3; attempt++) {
     let sha, list = [];
@@ -56,11 +69,11 @@ export async function publishPost({ token, repo, blob, post }) {
     list.unshift(entry);
     try {
       await gh('PUT', `/repos/${repo}/contents/posts.json`, token, {
-        message: `Article : ${post.series ? post.series + (post.number ? ' #' + post.number : '') : post.id}`,
+        message: `Journal : ${post.title || post.id}`,
         content: b64FromText(JSON.stringify(list, null, 1) + '\n'),
         ...(sha ? { sha } : {})
       });
-      return blogUrl(repo) + '#p=' + encodeURIComponent(entry.id);
+      return blogUrl(repo) + '#s=' + encodeURIComponent(outingId(entry));
     } catch (e) { if (e.status !== 409 && e.status !== 422) throw e; }
   }
   throw new Error('Le blog a été modifié en même temps, réessaie.');
@@ -70,6 +83,6 @@ export function explainGhError(e) {
   if (!navigator.onLine) return 'Pas de réseau : publie quand tu seras connecté.';
   if (e.status === 401) return 'Jeton GitHub refusé ou expiré : recrée-le et colle-le dans Réglages.';
   if (e.status === 403) return 'Ce jeton n\'a pas le droit d\'écrire dans le dépôt du blog (permission Contents : Read and write).';
-  if (e.status === 404) return 'Dépôt du blog introuvable : vérifie son nom dans Réglages (ex. KDWann1/frombothsides).';
+  if (e.status === 404) return 'Dépôt du blog introuvable : vérifie son nom dans Réglages (ex. from-both-sides-photography/from-both-sides-photography.github.io).';
   return e.message || 'Erreur inconnue.';
 }

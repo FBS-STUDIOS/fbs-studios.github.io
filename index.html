@@ -95,11 +95,21 @@
       </div>
 
       <div class="card blog">
-        <div class="card-head"><h2>Publier sur le blog</h2><span class="eyebrow">avec réseau</span></div>
-        <p class="fine" style="margin-top:0">Publie la version finale : retouche dans Snapseed, enregistre, puis ouvre la photo retouchée ici.</p>
-        <label class="ctx">Texte publié (choisis une caption ci-dessus ou écris le tien)
-          <textarea id="f-post" rows="5"></textarea>
+        <div class="card-head"><h2>Journal de progression</h2><span class="eyebrow">avec réseau</span></div>
+        <p class="fine" style="margin-top:0">Le blog raconte ta progression, pas un fil Instagram : la photo d'origine, sa version retouchée, l'analyse, la recette et ce que tu en retiens.</p>
+        <label class="ctx">Titre de la photo
+          <input id="f-title" placeholder="Ex. : L'angle de la rue Vavin">
         </label>
+        <label class="ctx">Ce que je voulais faire
+          <textarea id="f-intent" rows="2" placeholder="Ex. : montrer le contraste entre la pierre et le ciel gris"></textarea>
+        </label>
+        <label class="ctx">Ce que j'en retiens
+          <textarea id="f-lesson" rows="2"></textarea>
+        </label>
+        <label class="ctx">Version retouchée (Snapseed) — pour l'avant/après
+          <input id="f-after" type="file" accept="image/*">
+        </label>
+        <p id="after-state" class="fine"></p>
         <label class="check"><input id="f-cam" type="checkbox" checked> Afficher les réglages de l'appareil</label>
         <button id="btn-publish" class="btn">Publier sur le blog</button>
         <p id="pub-status" class="fine"></p>
@@ -138,7 +148,7 @@
     <div class="card">
       <h2>Blog</h2>
       <p class="fine">Pour publier depuis l'app, il faut un jeton GitHub limité au dépôt du blog (permission « Contents : Read and write »). Il est gardé uniquement sur ce téléphone.</p>
-      <label class="ctx">Dépôt du blog<input id="s-repo" placeholder="KDWann1/frombothsides"></label>
+      <label class="ctx">Dépôt du blog<input id="s-repo" placeholder="from-both-sides-photography/from-both-sides-photography.github.io"></label>
       <label class="ctx" style="margin-top:8px">Jeton GitHub<input id="s-token" type="password" autocomplete="off" placeholder="github_pat_…"></label>
       <button id="s-blog-save" class="btn">Enregistrer et vérifier</button>
       <button id="s-token-del" class="link danger">Supprimer le jeton</button>

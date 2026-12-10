@@ -7,7 +7,7 @@ import { askClaude, explainError } from './ai.js';
 import { savePhoto, getPhoto, listPhotos, deletePhoto, settings } from './store.js';
 import { publishPost, checkAccess, blogUrl, explainGhError } from './github.js';
 
-export const APP_V = '1.0.0';
+export const APP_V = '1.1.0';
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
@@ -184,25 +184,34 @@ function renderCaptionFields() {
   $('f-series').value = cur.fields.series || '';
   $('f-num').value = cur.fields.num || '';
   $('f-context').value = cur.fields.context || '';
-  $('f-post').value = cur.fields.post || '';
+  $('f-title').value = cur.fields.title || '';
+  $('f-intent').value = cur.fields.intent ?? cur.fields.context ?? '';
+  $('f-lesson').value = cur.fields.lesson || '';
+  $('f-lesson').placeholder = cur.advice.ameliorer[0] ? 'Ex. : ' + cur.advice.ameliorer[0] : 'Ex. : attendre une lumière plus rasante';
+  $('after-state').textContent = cur.after ? 'Version retouchée ajoutée : le blog montrera l\'avant/après.' : 'Sans version retouchée, le blog montre seulement cette photo.';
   $('subjects').innerHTML = SUBJECTS.map(([k, l]) => `<button class="chip${k === cur.subject ? ' on' : ''}" data-k="${k}">${l}</button>`).join('');
   $('subjects').querySelectorAll('button').forEach(b => b.onclick = () => { cur.subject = b.dataset.k; renderCaptionFields(); renderCaptions(); persist(); });
 }
 function renderCaptions() {
   const caps = makeCaptions({ style: cur.advice.style, subject: cur.subject, place: cur.fields.place, series: cur.fields.series, number: cur.fields.num, seed: cur.seed });
-  $('captions').innerHTML = caps.map((c, i) => `<div class="cap">${esc(c)}<button class="chip use" data-use="${i}">Choisir</button><button class="chip" data-i="${i}">Copier</button></div>`).join('');
+  $('captions').innerHTML = caps.map((c, i) => `<div class="cap">${esc(c)}<button class="chip" data-i="${i}">Copier</button></div>`).join('');
   $('captions').querySelectorAll('[data-i]').forEach(b => b.onclick = () => copy(caps[+b.dataset.i]));
-  $('captions').querySelectorAll('[data-use]').forEach(b => b.onclick = () => useCaption(caps[+b.dataset.use]));
-  if (!cur.fields.post) { $('f-post').value = caps[0]; }
 }
-for (const [id, key] of [['f-place', 'place'], ['f-series', 'series'], ['f-num', 'num'], ['f-context', 'context'], ['f-post', 'post']]) {
-  $(id).oninput = () => { cur.fields[key] = key === 'post' ? $(id).value : $(id).value.trim(); if (key !== 'context' && key !== 'post') renderCaptions(); persist(); };
+const FREE = ['context', 'title', 'intent', 'lesson'];
+for (const [id, key] of [['f-place', 'place'], ['f-series', 'series'], ['f-num', 'num'], ['f-context', 'context'], ['f-title', 'title'], ['f-intent', 'intent'], ['f-lesson', 'lesson']]) {
+  $(id).oninput = () => { cur.fields[key] = FREE.includes(key) ? $(id).value : $(id).value.trim(); if (!FREE.includes(key)) renderCaptions(); persist(); };
 }
-function useCaption(text) {
-  cur.fields.post = text; $('f-post').value = text; persist();
-  $('f-post').scrollIntoView({ behavior: 'smooth', block: 'center' });
-  toast('Caption choisie pour le blog');
-}
+// Les captions servent à Instagram : on les copie
+function useCaption(text) { copy(text); }
+$('f-after').onchange = async () => {
+  const f = $('f-after').files[0]; if (!f) return;
+  try {
+    const url = URL.createObjectURL(f); const img = await loadImage(url); URL.revokeObjectURL(url);
+    cur.after = await toBlob(img, 2000); // ré-encodée : sans EXIF ni GPS
+    persist(); renderCaptionFields(); toast('Version retouchée ajoutée');
+  } catch (e) { toast('Impossible de lire cette image'); }
+  $('f-after').value = '';
+};
 $('btn-more').onclick = () => { cur.seed++; renderCaptions(); persist(); };
 
 let persistT;
@@ -252,10 +261,9 @@ function renderAi() {
       <ol class="recipe">${(r.recette || []).map(s => `<li><span class="tool">${esc(s.outil)}</span><span class="set">${esc(s.reglage)}</span><span class="why">${esc(s.pourquoi)}</span></li>`).join('')}</ol>
       <h2>Prochaine prise de vue</h2><ul class="list tip"><li>${esc(r.prochaine_prise)}</li></ul>
       <h2>Captions de Claude</h2>
-      ${(r.captions || []).map((c, i) => `<div class="cap">${esc(c)}<button class="chip use" data-aiuse="${i}">Choisir</button><button class="chip" data-ai="${i}">Copier</button></div>`).join('')}
+      ${(r.captions || []).map((c, i) => `<div class="cap">${esc(c)}<button class="chip" data-ai="${i}">Copier</button></div>`).join('')}
     </div>`;
   $('ai-result').querySelectorAll('[data-ai]').forEach(b => b.onclick = () => copy(r.captions[+b.dataset.ai]));
-  $('ai-result').querySelectorAll('[data-aiuse]').forEach(b => b.onclick = () => useCaption(r.captions[+b.dataset.aiuse]));
 }
 
 // ---------- Publication sur le blog ----------
@@ -273,18 +281,23 @@ function updatePublish() {
     : 'La photo et le texte seront visibles par tout le monde sur ton blog.';
 }
 $('btn-publish').onclick = async () => {
-  const text = $('f-post').value.trim();
-  if (!text) { toast('Écris ou choisis un texte'); return; }
+  const title = (cur.fields.title || '').trim();
+  if (!title) { toast('Donne un titre à la photo'); $('f-title').focus(); return; }
   busy(true, 'Publication sur le blog…');
   try {
     const post = {
       id: cur.published ? cur.published.id : new Date().toISOString().slice(0, 10) + '-' + cur.id.split('-').pop(),
       date: cur.published ? cur.published.postDate : new Date().toISOString(),
       series: cur.fields.series || '', number: cur.fields.num || '', place: cur.fields.place || '',
-      caption: text, camera: $('f-cam').checked ? formatExif(cur.exif) : '',
+      title, intention: (cur.fields.intent ?? cur.fields.context ?? '').trim(), lesson: (cur.fields.lesson || '').trim(),
+      camera: $('f-cam').checked ? formatExif(cur.exif) : '',
+      global: cur.advice.global, scores: cur.advice.scores,
+      forts: cur.advice.forts.slice(0, 3), ameliorer: cur.advice.ameliorer.slice(0, 3),
+      recipe: cur.advice.recipe.map(s => ({ outil: s.outil, reglage: s.reglage })),
+      ai: cur.ai ? { note: cur.ai.note, verdict: cur.ai.verdict } : null,
       width: cur.measures.width, height: cur.measures.height
     };
-    const url = await publishPost({ token: settings.get('ghtoken'), repo: settings.get('repo'), blob: cur.blob, post });
+    const url = await publishPost({ token: settings.get('ghtoken'), repo: settings.get('repo'), blob: cur.after || cur.blob, before: cur.after ? cur.blob : null, post });
     const first = !cur.published;
     cur.published = { id: post.id, postDate: post.date, url, date: Date.now() };
     persist();
@@ -326,10 +339,10 @@ function renderSettings() {
   $('s-place').value = settings.get('place');
   $('s-series').value = settings.get('series');
   $('s-num').value = settings.get('num');
-  $('s-repo').value = settings.get('repo', 'KDWann1/frombothsides');
+  $('s-repo').value = settings.get('repo', 'from-both-sides-photography/from-both-sides-photography.github.io');
   $('s-token').value = '';
   const tok = settings.get('ghtoken');
-  const url = blogUrl(settings.get('repo', 'KDWann1/frombothsides'));
+  const url = blogUrl(settings.get('repo', 'from-both-sides-photography/from-both-sides-photography.github.io'));
   $('s-blog-state').innerHTML = (tok ? `Jeton enregistré (…${esc(tok.slice(-4))}).` : 'Aucun jeton enregistré.') + (url ? ` · <a href="${esc(url)}" target="_blank" rel="noopener">ouvrir le blog</a>` : '');
   $('version').textContent = 'Version ' + APP_V + ' · appui long sur une photo du journal pour la retirer.';
 }
