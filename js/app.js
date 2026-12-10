@@ -6,9 +6,9 @@ import { renderPreview } from './render.js';
 import { askClaude, explainError } from './ai.js';
 import { savePhoto, getPhoto, listPhotos, deletePhoto, settings } from './store.js';
 import { publishPost, checkAccess, blogUrl, explainGhError, listPosts, updatePost, deletePost, listSeries, saveSeries, getSite, saveSite } from './github.js';
-import { applyTheme, renderSwatches } from './themes.js';
+import { applyTheme, renderSwatches, FONTS, loadFont } from './themes.js';
 
-export const APP_V = '2.3.0';
+export const APP_V = '2.4.0';
 const BLOG_REPO = 'FBS-STUDIOS/from-both-sides-photography';
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -134,7 +134,7 @@ async function openRecord(rec) {
 
 function setMode(m) {
   mode = m;
-  document.querySelectorAll('.seg button').forEach(b => b.classList.toggle('on', b.dataset.mode === m));
+  document.querySelectorAll('.stage .seg button').forEach(b => b.classList.toggle('on', b.dataset.mode === m));
   const canvas = $('canvas');
   let src;
   if (m === 'orig') src = cache.orig ||= drawPlain(cur.img);
@@ -172,7 +172,7 @@ function drawClipping(img) {
   c.getContext('2d').putImageData(id, 0, 0);
   return c;
 }
-document.querySelectorAll('.seg button').forEach(b => b.onclick = () => {
+document.querySelectorAll('.stage .seg button').forEach(b => b.onclick = () => {
   setMode(b.dataset.mode);
   if (b.dataset.mode === 'clip') toast('Rouge : blanc brûlé · Bleu : noir bouché');
 });
@@ -212,7 +212,7 @@ function livePreview() {
   cancelAnimationFrame(draftT);
   draftT = requestAnimationFrame(() => {
     const c = renderPreview(cur.img, draft, cur.measures.interest, cur.measures.skyTop || 0, 900);
-    mode = 'edit'; document.querySelectorAll('.seg button').forEach(b => b.classList.toggle('on', b.dataset.mode === 'edit'));
+    mode = 'edit'; document.querySelectorAll('.stage .seg button').forEach(b => b.classList.toggle('on', b.dataset.mode === 'edit'));
     const canvas = $('canvas'); canvas.width = c.width; canvas.height = c.height; canvas.getContext('2d').drawImage(c, 0, 0);
   });
 }
@@ -495,12 +495,26 @@ async function loadBlog() {
 }
 // ---------- Page d'accueil du blog et textes libres ----------
 const DEFAULT_TAGLINE = 'Every frame has two sides:\nthe one you see, and the one I felt.';
-let siteTheme = 'logo', textEditing = null;
+let siteTheme = 'logo', siteFonts = {}, textEditing = null;
+// Aperçu des polices choisies pour le blog
+function fontDemo() {
+  for (const [role, cls] of [['title', 'fd-title'], ['sub', 'fd-sub'], ['body', 'fd-body']]) {
+    loadFont(siteFonts[role]);
+    document.querySelector('.' + cls).style.fontFamily = FONTS[siteFonts[role]][1];
+  }
+}
 function renderSiteEdit() {
   $('site-box').hidden = false;
   $('si-tagline').value = site.tagline != null ? site.tagline : DEFAULT_TAGLINE;
   $('si-about').value = site.about || '';
   siteTheme = site.theme || 'logo';
+  siteFonts = { title: 'georgia', sub: 'georgia', body: 'georgia', ...(site.fonts || {}) };
+  for (const role of ['title', 'sub', 'body']) {
+    const sel = $('si-f-' + role);
+    sel.innerHTML = Object.entries(FONTS).map(([k, [label]]) => `<option value="${k}"${k === siteFonts[role] ? ' selected' : ''}>${label}</option>`).join('');
+    sel.onchange = () => { siteFonts[role] = sel.value; fontDemo(); };
+  }
+  fontDemo();
   renderSwatches($('si-theme'), siteTheme, k => { siteTheme = k; });
   renderTexts();
 }
@@ -508,7 +522,7 @@ $('si-save').onclick = async () => {
   const tagline = $('si-tagline').value.trim(), about = $('si-about').value.trim();
   busy(true, 'Enregistrement…');
   try {
-    site = await saveSite({ ...ghAuth(), mutate: s => ({ ...s, tagline, about, theme: siteTheme }), message: 'Page d\'accueil modifiée' });
+    site = await saveSite({ ...ghAuth(), mutate: s => ({ ...s, tagline, about, theme: siteTheme, fonts: { ...siteFonts } }), message: 'Page d\'accueil modifiée' });
     toast('Enregistré : en ligne dans une minute environ');
   } catch (e) { console.error(e); toast(explainGhError(e)); }
   finally { busy(false); }
@@ -660,6 +674,11 @@ $('be-img').addEventListener('click', () => fullscreen($('be-img').src));
 // ---------- Réglages ----------
 function renderSettings() {
   renderSwatches($('s-theme'), settings.get('theme', 'logo'), k => { settings.set('theme', k); applyTheme(k); });
+  const lang = settings.get('lang', 'en');
+  $('s-lang').querySelectorAll('button').forEach(b => {
+    b.classList.toggle('on', b.dataset.l === lang);
+    b.onclick = () => { settings.set('lang', b.dataset.l); renderHomeIntro(); renderSettings(); };
+  });
   const key = settings.get('apikey');
   $('s-key').value = '';
   $('s-key-state').textContent = key ? `Clé enregistrée (…${key.slice(-4)}).` : 'Aucune clé enregistrée.';
@@ -715,7 +734,15 @@ $('s-clear').onclick = async () => {
   toast('Journal vidé');
 };
 
+// ---------- Phrase d'accueil, en anglais ou en français ----------
+const HOME_INTRO = {
+  en: 'This is where I keep the photographs I don\'t want to lose in a feed. Streets, faces, nature, light: anything that makes me stop for a second. Some come alone, others come in series: small stories to walk through, one frame at a time.',
+  fr: 'C\'est ici que je garde les photos que je ne veux pas voir se perdre dans un fil. Des rues, des visages, la nature, la lumière : tout ce qui m\'arrête une seconde. Certaines viennent seules, d\'autres en séries : de petites histoires à parcourir, une image après l\'autre.'
+};
+function renderHomeIntro() { $('home-intro').textContent = HOME_INTRO[settings.get('lang', 'en')] || HOME_INTRO.en; }
+
 // ---------- Démarrage ----------
+renderHomeIntro();
 applyTheme(settings.get('theme', 'logo'));
 renderSettings();
 netState();

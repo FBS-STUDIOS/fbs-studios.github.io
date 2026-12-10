@@ -173,6 +173,17 @@
         <label class="ctx">Texte de présentation (facultatif, sous l'accroche)
           <textarea id="si-about" rows="3" placeholder="Quelques mots sur toi, ta façon de photographier… Laisse vide pour ne rien afficher."></textarea>
         </label>
+        <p class="ctx" style="margin-bottom:6px">Polices du blog (gratuites)</p>
+        <div class="fonts">
+          <label>Titres<select id="si-f-title"></select></label>
+          <label>Sous-titres<select id="si-f-sub"></select></label>
+          <label>Texte<select id="si-f-body"></select></label>
+        </div>
+        <div id="si-font-demo" class="font-demo">
+          <div class="fd-title">Paris After Dark</div>
+          <div class="fd-sub">Every frame has two sides.</div>
+          <p class="fd-body">Streets, faces, nature, light: anything that makes me stop for a second.</p>
+        </div>
         <p class="ctx" style="margin-bottom:6px">Couleurs du blog</p>
         <div id="si-theme" class="swatches"></div>
         <button id="si-save" class="btn">Enregistrer la page d'accueil</button>
@@ -245,8 +256,12 @@
       <button id="s-save" class="btn ghost">Enregistrer</button>
     </div>
     <div class="card">
+      <h2>Langue de la phrase d'accueil</h2>
+      <div class="seg" id="s-lang"><button data-l="en">English</button><button data-l="fr">Français</button></div>
+    </div>
+    <div class="card">
       <h2>Couleurs de l'app</h2>
-      <p class="fine" style="margin-top:0">Changement immédiat, sur ce téléphone seulement. Les couleurs du blog se choisissent dans « Mon blog ».</p>
+      <p class="fine" style="margin-top:0">Changement immédiat, logo compris, sur ce téléphone seulement. Les couleurs du blog se choisissent dans « Mon blog ».</p>
       <div id="s-theme" class="swatches"></div>
     </div>
     <div class="card">
