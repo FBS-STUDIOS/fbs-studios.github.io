@@ -7,7 +7,7 @@ import { askClaude, explainError } from './ai.js';
 import { savePhoto, getPhoto, listPhotos, deletePhoto, settings } from './store.js';
 import { publishPost, checkAccess, blogUrl, explainGhError, listPosts, updatePost, deletePost, listSeries, saveSeries } from './github.js';
 
-export const APP_V = '2.1.0';
+export const APP_V = '2.1.1';
 const BLOG_REPO = 'FBS-STUDIOS/from-both-sides-photography';
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -241,7 +241,7 @@ function updateAiButton() {
   const b = $('btn-ai'); if (!b) return;
   const key = settings.get('apikey');
   b.disabled = !navigator.onLine || !key;
-  $('ai-status').textContent = !key ? 'Ajoute ta clé API dans les réglages (3 appuis sur le logo) pour activer l\'avis de Claude.'
+  $('ai-status').textContent = !key ? 'Ajoute ta clé API dans les réglages (appui long sur le logo) pour activer l\'avis de Claude.'
     : !navigator.onLine ? 'Pas de réseau : l\'analyse hors ligne ci-dessus reste disponible.'
     : 'Environ 5 à 10 centimes par avis.';
 }
@@ -292,7 +292,7 @@ function updatePublish() {
   const lines = [];
   if (cur && cur.published) lines.push(`Sur le blog depuis le ${new Date(cur.published.date).toLocaleDateString('fr-FR')} · <a href="${esc(cur.published.url)}" target="_blank" rel="noopener">voir</a>`);
   if (cur && cur.instagram) lines.push(`Envoyée vers Instagram le ${new Date(cur.instagram.date).toLocaleDateString('fr-FR')}`);
-  if (!lines.length) lines.push(!token || !repo ? 'Pour le blog : ajoute ton jeton GitHub dans les réglages (3 appuis sur le logo). Instagram marche sans.'
+  if (!lines.length) lines.push(!token || !repo ? 'Pour le blog : ajoute ton jeton GitHub dans les réglages (appui long sur le logo). Instagram marche sans.'
     : !navigator.onLine ? 'Pas de réseau : le blog attendra que tu sois connecté.'
     : 'La photo et le texte seront visibles par tout le monde.');
   $('pub-status').innerHTML = lines.join('<br>');
@@ -387,7 +387,7 @@ const imgUrl = p => blogUrl(ghAuth().repo) + p.image + (p.v ? '?v=' + p.v : '');
 async function loadBlog() {
   const { token } = ghAuth();
   $('blog-edit').hidden = true; editing = null;
-  if (!token) { $('blog-state').textContent = 'Ajoute ton jeton GitHub dans les réglages (3 appuis sur le logo) pour gérer ton blog.'; $('blog-list').innerHTML = ''; return; }
+  if (!token) { $('blog-state').textContent = 'Ajoute ton jeton GitHub dans les réglages (appui long sur le logo) pour gérer ton blog.'; $('blog-list').innerHTML = ''; return; }
   if (!navigator.onLine) { $('blog-state').textContent = 'Pas de réseau : reviens ici une fois connecté.'; return; }
   $('blog-state').textContent = 'Chargement…';
   try { [blogPosts, blogSeries] = await Promise.all([listPosts(ghAuth()), listSeries(ghAuth())]); renderBlogList(); }
@@ -469,12 +469,20 @@ $('be-del').onclick = async () => {
   finally { busy(false); }
 };
 
-// ---------- Réglages cachés : 3 appuis sur le logo ----------
+// ---------- Réglages cachés : appui long sur le logo (téléphone), 3 clics (ordinateur) ----------
 {
-  let taps = 0, tapT;
-  document.querySelector('.mark').addEventListener('click', () => {
-    taps++; clearTimeout(tapT); tapT = setTimeout(() => (taps = 0), 700);
-    if (taps >= 3) { taps = 0; show('settings'); }
+  const mark = document.querySelector('.mark');
+  let clicks = 0, clickT, pressT;
+  mark.addEventListener('contextmenu', e => e.preventDefault());
+  mark.addEventListener('pointerdown', e => {
+    if (e.pointerType === 'mouse') return;
+    pressT = setTimeout(() => { if (navigator.vibrate) navigator.vibrate(15); show('settings'); }, 600);
+  });
+  for (const ev of ['pointerup', 'pointercancel', 'pointerleave']) mark.addEventListener(ev, () => clearTimeout(pressT));
+  mark.addEventListener('click', e => {
+    if (e.pointerType && e.pointerType !== 'mouse') return;
+    clicks++; clearTimeout(clickT); clickT = setTimeout(() => (clicks = 0), 700);
+    if (clicks >= 3) { clicks = 0; show('settings'); }
   });
   $('set-back').onclick = () => show('analyse');
 }

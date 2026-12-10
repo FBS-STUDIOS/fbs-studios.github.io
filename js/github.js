@@ -118,8 +118,8 @@ export async function deletePost({ token, repo, id }) {
 
 export function explainGhError(e) {
   if (!navigator.onLine) return 'Pas de réseau : publie quand tu seras connecté.';
-  if (e.status === 401) return 'Jeton GitHub refusé ou expiré : recrée-le et colle-le dans les réglages (3 appuis sur le logo).';
+  if (e.status === 401) return 'Jeton GitHub refusé ou expiré : recrée-le et colle-le dans les réglages (appui long sur le logo).';
   if (e.status === 403) return 'Ce jeton n\'a pas le droit d\'écrire dans le dépôt du blog (permission Contents : Read and write).';
-  if (e.status === 404) return 'Dépôt du blog introuvable : vérifie son nom dans les réglages (3 appuis sur le logo) (ex. FBS-STUDIOS/from-both-sides-photography).';
+  if (e.status === 404) return 'Dépôt du blog introuvable : vérifie son nom dans les réglages (appui long sur le logo) (ex. FBS-STUDIOS/from-both-sides-photography).';
   return e.message || 'Erreur inconnue.';
 }
