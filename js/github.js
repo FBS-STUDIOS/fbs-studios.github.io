@@ -83,6 +83,6 @@ export function explainGhError(e) {
   if (!navigator.onLine) return 'Pas de réseau : publie quand tu seras connecté.';
   if (e.status === 401) return 'Jeton GitHub refusé ou expiré : recrée-le et colle-le dans Réglages.';
   if (e.status === 403) return 'Ce jeton n\'a pas le droit d\'écrire dans le dépôt du blog (permission Contents : Read and write).';
-  if (e.status === 404) return 'Dépôt du blog introuvable : vérifie son nom dans Réglages (ex. from-both-sides-photography/from-both-sides-photography.github.io).';
+  if (e.status === 404) return 'Dépôt du blog introuvable : vérifie son nom dans Réglages (ex. FBS-STUDIOS/from-both-sides-photography).';
   return e.message || 'Erreur inconnue.';
 }

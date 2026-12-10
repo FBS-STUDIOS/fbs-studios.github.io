@@ -7,7 +7,7 @@ import { askClaude, explainError } from './ai.js';
 import { savePhoto, getPhoto, listPhotos, deletePhoto, settings } from './store.js';
 import { publishPost, checkAccess, blogUrl, explainGhError } from './github.js';
 
-export const APP_V = '1.1.0';
+export const APP_V = '1.1.1';
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
@@ -339,10 +339,10 @@ function renderSettings() {
   $('s-place').value = settings.get('place');
   $('s-series').value = settings.get('series');
   $('s-num').value = settings.get('num');
-  $('s-repo').value = settings.get('repo', 'from-both-sides-photography/from-both-sides-photography.github.io');
+  $('s-repo').value = settings.get('repo', 'FBS-STUDIOS/from-both-sides-photography');
   $('s-token').value = '';
   const tok = settings.get('ghtoken');
-  const url = blogUrl(settings.get('repo', 'from-both-sides-photography/from-both-sides-photography.github.io'));
+  const url = blogUrl(settings.get('repo', 'FBS-STUDIOS/from-both-sides-photography'));
   $('s-blog-state').innerHTML = (tok ? `Jeton enregistré (…${esc(tok.slice(-4))}).` : 'Aucun jeton enregistré.') + (url ? ` · <a href="${esc(url)}" target="_blank" rel="noopener">ouvrir le blog</a>` : '');
   $('version').textContent = 'Version ' + APP_V + ' · appui long sur une photo du journal pour la retirer.';
 }
