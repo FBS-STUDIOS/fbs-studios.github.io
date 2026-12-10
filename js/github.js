@@ -45,43 +45,47 @@ async function putFile(token, repo, path, blob, message) {
   });
 }
 const slug = s => (s || '').toLowerCase().normalize('NFD').replace(/[^a-z0-9]+/g, '-');
-// Même identifiant de sortie que le blog : jour + lieu
-export const outingId = post => post.date.slice(0, 10) + (post.place ? '-' + slug(post.place) : '');
 
-// post : { id, date, series, number, place, title, intention, lesson, camera, global, scores, forts, ameliorer, recipe, ai, width, height }
-// blob = photo affichée (retouchée si fournie), before = photo d'origine (facultatif)
-export async function publishPost({ token, repo, blob, before, post }) {
+// post : { id, date, series, number, place, title, text, camera, width, height }
+// blob = photo publiée (la version finale)
+export async function publishPost({ token, repo, blob, post }) {
   const path = `photos/${post.id}.jpg`;
   await putFile(token, repo, path, blob, `Photo : ${post.title || post.id}`);
   const entry = { ...post, image: path };
-  if (before) {
-    entry.before = `photos/${post.id}-avant.jpg`;
-    await putFile(token, repo, entry.before, before, `Avant retouche : ${post.title || post.id}`);
-  }
   await writePosts(token, repo, list => [entry, ...list.filter(p => p.id !== entry.id)], `Journal : ${post.title || post.id}`);
-  return blogUrl(repo) + '#s=' + encodeURIComponent(outingId(entry));
+  return blogUrl(repo) + (entry.series ? '#serie=' + slug(entry.series).replace(/^-|-$/g, '') : '#photos');
 }
 
-// Lit posts.json directement dans le dépôt (toujours à jour, contrairement au site qui met ~1 min)
-async function readPosts(token, repo) {
+// Lit un fichier JSON directement dans le dépôt (toujours à jour, contrairement au site qui met ~1 min)
+async function readJson(token, repo, path) {
   try {
-    const cur = await gh('GET', `/repos/${repo}/contents/posts.json?t=${Date.now()}`, token);
+    const cur = await gh('GET', `/repos/${repo}/contents/${path}?t=${Date.now()}`, token);
     return { sha: cur.sha, list: JSON.parse(textFromB64(cur.content)) };
   } catch (e) { if (e.status === 404) return { sha: null, list: [] }; throw e; }
 }
-// Modifie posts.json ; on relit et on réessaie si le fichier a bougé entre-temps
-async function writePosts(token, repo, mutate, message) {
+// Modifie un fichier JSON ; on relit et on réessaie si le fichier a bougé entre-temps
+async function writeJson(token, repo, path, mutate, message) {
   for (let attempt = 0; attempt < 3; attempt++) {
-    const { sha, list } = await readPosts(token, repo);
+    const { sha, list } = await readJson(token, repo, path);
     const next = mutate(list);
     try {
-      await gh('PUT', `/repos/${repo}/contents/posts.json`, token, {
+      await gh('PUT', `/repos/${repo}/contents/${path}`, token, {
         message, content: b64FromText(JSON.stringify(next, null, 1) + '\n'), ...(sha ? { sha } : {})
       });
       return next;
     } catch (e) { if (e.status !== 409 && e.status !== 422) throw e; }
   }
   throw new Error('Le blog a été modifié en même temps, réessaie.');
+}
+const readPosts = (token, repo) => readJson(token, repo, 'posts.json');
+const writePosts = (token, repo, mutate, message) => writeJson(token, repo, 'posts.json', mutate, message);
+
+// Récit des séries : series.json = [{ name, story, cover }]
+export async function listSeries({ token, repo }) {
+  return (await readJson(token, repo, 'series.json')).list;
+}
+export async function saveSeries({ token, repo, name, story, cover }) {
+  return writeJson(token, repo, 'series.json', l => [...l.filter(x => x.name !== name), { name, story, cover }], `Série : ${name}`);
 }
 
 export async function listPosts({ token, repo }) {
@@ -114,8 +118,8 @@ export async function deletePost({ token, repo, id }) {
 
 export function explainGhError(e) {
   if (!navigator.onLine) return 'Pas de réseau : publie quand tu seras connecté.';
-  if (e.status === 401) return 'Jeton GitHub refusé ou expiré : recrée-le et colle-le dans Réglages.';
+  if (e.status === 401) return 'Jeton GitHub refusé ou expiré : recrée-le et colle-le dans les réglages (3 appuis sur le logo).';
   if (e.status === 403) return 'Ce jeton n\'a pas le droit d\'écrire dans le dépôt du blog (permission Contents : Read and write).';
-  if (e.status === 404) return 'Dépôt du blog introuvable : vérifie son nom dans Réglages (ex. FBS-STUDIOS/from-both-sides-photography).';
+  if (e.status === 404) return 'Dépôt du blog introuvable : vérifie son nom dans les réglages (3 appuis sur le logo) (ex. FBS-STUDIOS/from-both-sides-photography).';
   return e.message || 'Erreur inconnue.';
 }

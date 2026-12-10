@@ -5,9 +5,9 @@ import { readExif, formatExif } from './exif.js';
 import { renderPreview } from './render.js';
 import { askClaude, explainError } from './ai.js';
 import { savePhoto, getPhoto, listPhotos, deletePhoto, settings } from './store.js';
-import { publishPost, checkAccess, blogUrl, explainGhError, listPosts, updatePost, deletePost } from './github.js';
+import { publishPost, checkAccess, blogUrl, explainGhError, listPosts, updatePost, deletePost, listSeries, saveSeries } from './github.js';
 
-export const APP_V = '1.3.0';
+export const APP_V = '2.0.0';
 const BLOG_REPO = 'FBS-STUDIOS/from-both-sides-photography';
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -190,10 +190,8 @@ function renderCaptionFields() {
   $('f-num').value = cur.fields.num || '';
   $('f-context').value = cur.fields.context || '';
   $('f-title').value = cur.fields.title || '';
-  $('f-intent').value = cur.fields.intent ?? cur.fields.context ?? '';
-  $('f-lesson').value = cur.fields.lesson || '';
-  $('f-lesson').placeholder = cur.advice.ameliorer[0] ? 'Ex. : ' + cur.advice.ameliorer[0] : 'Ex. : attendre une lumière plus rasante';
-  $('after-state').textContent = cur.after ? 'Version retouchée ajoutée : le blog montrera l\'avant/après.' : 'Sans version retouchée, le blog montre seulement cette photo.';
+  $('f-text').value = cur.fields.text || '';
+  $('after-state').textContent = cur.after ? 'Version finale ajoutée : c\'est elle qui sera publiée.' : 'Pas de version finale : cette photo sera publiée telle quelle.';
   $('subjects').innerHTML = SUBJECTS.map(([k, l]) => `<button class="chip${k === cur.subject ? ' on' : ''}" data-k="${k}">${l}</button>`).join('');
   $('subjects').querySelectorAll('button').forEach(b => b.onclick = () => {
     cur.subject = b.dataset.k;
@@ -208,8 +206,8 @@ function renderCaptions() {
   $('captions').innerHTML = caps.map((c, i) => `<div class="cap">${esc(c)}<button class="chip" data-i="${i}">Copier</button></div>`).join('');
   $('captions').querySelectorAll('[data-i]').forEach(b => b.onclick = () => copy(caps[+b.dataset.i]));
 }
-const FREE = ['context', 'title', 'intent', 'lesson'];
-for (const [id, key] of [['f-place', 'place'], ['f-series', 'series'], ['f-num', 'num'], ['f-context', 'context'], ['f-title', 'title'], ['f-intent', 'intent'], ['f-lesson', 'lesson']]) {
+const FREE = ['context', 'title', 'text'];
+for (const [id, key] of [['f-place', 'place'], ['f-series', 'series'], ['f-num', 'num'], ['f-context', 'context'], ['f-title', 'title'], ['f-text', 'text']]) {
   $(id).oninput = () => { cur.fields[key] = FREE.includes(key) ? $(id).value : $(id).value.trim(); if (!FREE.includes(key)) renderCaptions(); persist(); };
 }
 // Les captions servent à Instagram : on les copie
@@ -219,7 +217,7 @@ $('f-after').onchange = async () => {
   try {
     const url = URL.createObjectURL(f); const img = await loadImage(url); URL.revokeObjectURL(url);
     cur.after = await toBlob(img, 2000); // ré-encodée : sans EXIF ni GPS
-    persist(); renderCaptionFields(); toast('Version retouchée ajoutée');
+    persist(); renderCaptionFields(); toast('Version finale ajoutée');
   } catch (e) { toast('Impossible de lire cette image'); }
   $('f-after').value = '';
 };
@@ -236,7 +234,7 @@ function updateAiButton() {
   const b = $('btn-ai'); if (!b) return;
   const key = settings.get('apikey');
   b.disabled = !navigator.onLine || !key;
-  $('ai-status').textContent = !key ? 'Ajoute ta clé API dans Réglages pour activer l\'avis de Claude.'
+  $('ai-status').textContent = !key ? 'Ajoute ta clé API dans les réglages (3 appuis sur le logo) pour activer l\'avis de Claude.'
     : !navigator.onLine ? 'Pas de réseau : l\'analyse hors ligne ci-dessus reste disponible.'
     : 'Environ 5 à 10 centimes par avis.';
 }
@@ -287,28 +285,23 @@ function updatePublish() {
     return;
   }
   $('btn-publish').textContent = 'Publier sur le blog';
-  $('pub-status').textContent = !token || !repo ? 'Ajoute le dépôt du blog et ton jeton GitHub dans Réglages.'
+  $('pub-status').textContent = !token || !repo ? 'Ajoute le dépôt du blog et ton jeton GitHub dans les réglages (3 appuis sur le logo).'
     : !navigator.onLine ? 'Pas de réseau : tu pourras publier une fois connecté.'
     : 'La photo et le texte seront visibles par tout le monde sur ton blog.';
 }
 $('btn-publish').onclick = async () => {
   const title = (cur.fields.title || '').trim();
-  if (!title) { toast('Donne un titre à la photo'); $('f-title').focus(); return; }
   busy(true, 'Publication sur le blog…');
   try {
     const post = {
       id: cur.published ? cur.published.id : new Date().toISOString().slice(0, 10) + '-' + cur.id.split('-').pop(),
       date: cur.published ? cur.published.postDate : new Date().toISOString(),
       series: cur.fields.series || '', number: cur.fields.num || '', place: cur.fields.place || '',
-      title, intention: (cur.fields.intent ?? cur.fields.context ?? '').trim(), lesson: (cur.fields.lesson || '').trim(),
+      title, text: (cur.fields.text || '').trim(),
       camera: $('f-cam').checked ? formatExif(cur.exif) : '',
-      global: cur.advice.global, scores: cur.advice.scores,
-      forts: cur.advice.forts.slice(0, 3), ameliorer: cur.advice.ameliorer.slice(0, 3),
-      recipe: cur.advice.recipe.map(s => ({ outil: s.outil, reglage: s.reglage })),
-      ai: cur.ai ? { note: cur.ai.note, verdict: cur.ai.verdict } : null,
       width: cur.measures.width, height: cur.measures.height
     };
-    const url = await publishPost({ token: settings.get('ghtoken'), repo: settings.get('repo', BLOG_REPO), blob: cur.after || cur.blob, before: cur.after ? cur.blob : null, post });
+    const url = await publishPost({ token: settings.get('ghtoken'), repo: settings.get('repo', BLOG_REPO), blob: cur.after || cur.blob, post });
     const first = !cur.published;
     cur.published = { id: post.id, postDate: post.date, url, date: Date.now() };
     persist();
@@ -343,19 +336,43 @@ async function renderJournal() {
 }
 
 // ---------- Mon blog : modifier / supprimer les articles en ligne ----------
-let blogPosts = [], editing = null, newBlob = null;
+let blogPosts = [], blogSeries = [], editing = null, newBlob = null;
 const ghAuth = () => ({ token: settings.get('ghtoken'), repo: settings.get('repo', BLOG_REPO) });
 const imgUrl = p => blogUrl(ghAuth().repo) + p.image + (p.v ? '?v=' + p.v : '');
 async function loadBlog() {
   const { token } = ghAuth();
   $('blog-edit').hidden = true; editing = null;
-  if (!token) { $('blog-state').textContent = 'Ajoute ton jeton GitHub dans Réglages pour gérer ton blog.'; $('blog-list').innerHTML = ''; return; }
+  if (!token) { $('blog-state').textContent = 'Ajoute ton jeton GitHub dans les réglages (3 appuis sur le logo) pour gérer ton blog.'; $('blog-list').innerHTML = ''; return; }
   if (!navigator.onLine) { $('blog-state').textContent = 'Pas de réseau : reviens ici une fois connecté.'; return; }
   $('blog-state').textContent = 'Chargement…';
-  try { blogPosts = await listPosts(ghAuth()); renderBlogList(); }
+  try { [blogPosts, blogSeries] = await Promise.all([listPosts(ghAuth()), listSeries(ghAuth())]); renderBlogList(); }
   catch (e) { console.error(e); $('blog-state').textContent = explainGhError(e); }
 }
+function renderSeriesEdit() {
+  const groups = {};
+  for (const p of blogPosts) if (p.series) (groups[p.series] ||= []).push(p);
+  const names = Object.keys(groups).sort();
+  $('series-box').hidden = !names.length;
+  $('series-edit').innerHTML = names.map((n, i) => {
+    const shots = groups[n].sort((a, b) => (+a.number || 0) - (+b.number || 0));
+    const meta = blogSeries.find(x => x.name === n) || {};
+    return `<div class="serie-card" data-i="${i}"><b>${esc(n)}</b> <small>${shots.length} photo${shots.length > 1 ? 's' : ''}</small>
+      <textarea rows="4" placeholder="L'histoire de cette série : ce qui l'a fait naître, ce qu'elle raconte… (sépare les paragraphes par une ligne vide)">${esc(meta.story || '')}</textarea>
+      <select aria-label="Photo de couverture">${shots.map(p => `<option value="${esc(p.id)}"${p.id === (meta.cover || shots[0].id) ? ' selected' : ''}>Couverture : ${esc(p.title || ('photo n°' + (p.number || '?')))}</option>`).join('')}</select>
+      <button class="btn">Enregistrer le récit</button></div>`;
+  }).join('');
+  $('series-edit').querySelectorAll('.serie-card').forEach(c => c.querySelector('.btn').onclick = async () => {
+    const name = names[+c.dataset.i];
+    busy(true, 'Enregistrement du récit…');
+    try {
+      blogSeries = await saveSeries({ ...ghAuth(), name, story: c.querySelector('textarea').value.trim(), cover: c.querySelector('select').value });
+      toast('Récit enregistré');
+    } catch (e) { console.error(e); toast(explainGhError(e)); }
+    finally { busy(false); }
+  });
+}
 function renderBlogList() {
+  renderSeriesEdit();
   $('blog-state').textContent = blogPosts.length ? `${blogPosts.length} article${blogPosts.length > 1 ? 's' : ''} en ligne.` : 'Aucun article en ligne pour l\'instant.';
   const sorted = blogPosts.slice().sort((a, b) => (b.date || '').localeCompare(a.date || ''));
   $('blog-list').innerHTML = sorted.map(p => `<button class="bitem${editing && editing.id === p.id ? ' on' : ''}" data-id="${esc(p.id)}"><img src="${esc(imgUrl(p))}" alt="" loading="lazy"><span><b>${esc(p.title || p.series || 'Sans titre')}</b><small>${new Date(p.date).toLocaleDateString('fr-FR')}${p.place ? ' · ' + esc(p.place) : ''}${p.global != null ? ' · ' + String(p.global).replace('.', ',') + '/10' : ''}</small></span></button>`).join('');
@@ -365,7 +382,7 @@ function editPost(id) {
   editing = blogPosts.find(p => p.id === id); newBlob = null;
   if (!editing) return;
   $('be-img').src = imgUrl(editing);
-  $('be-title').value = editing.title || ''; $('be-intent').value = editing.intention || ''; $('be-lesson').value = editing.lesson || '';
+  $('be-title').value = editing.title || ''; $('be-text').value = editing.text || '';
   $('be-place').value = editing.place || ''; $('be-series').value = editing.series || ''; $('be-num').value = editing.number || '';
   $('be-file-state').textContent = '';
   $('blog-edit').hidden = false; renderBlogList();
@@ -384,9 +401,8 @@ $('be-file').onchange = async () => {
 };
 $('be-save').onclick = async () => {
   if (!editing) return;
-  const changes = { title: $('be-title').value.trim(), intention: $('be-intent').value.trim(), lesson: $('be-lesson').value.trim(),
+  const changes = { title: $('be-title').value.trim(), text: $('be-text').value.trim(),
     place: $('be-place').value.trim(), series: $('be-series').value.trim(), number: $('be-num').value.trim() };
-  if (!changes.title) { toast('Le titre ne peut pas être vide'); return; }
   busy(true, 'Mise à jour du blog…');
   try {
     blogPosts = await updatePost({ ...ghAuth(), id: editing.id, changes, blob: newBlob });
@@ -407,6 +423,22 @@ $('be-del').onclick = async () => {
   } catch (e) { console.error(e); toast(explainGhError(e)); }
   finally { busy(false); }
 };
+
+// ---------- Réglages cachés : 3 appuis sur le logo ----------
+{
+  let taps = 0, tapT;
+  document.querySelector('.mark').addEventListener('click', () => {
+    taps++; clearTimeout(tapT); tapT = setTimeout(() => (taps = 0), 700);
+    if (taps >= 3) { taps = 0; show('settings'); }
+  });
+  $('set-back').onclick = () => show('analyse');
+}
+
+// ---------- Plein écran ----------
+function fullscreen(src) { $('fs-img').src = src; $('fs').hidden = false; }
+$('fs').onclick = () => { $('fs').hidden = true; $('fs-img').removeAttribute('src'); };
+$('canvas').addEventListener('click', () => fullscreen($('canvas').toDataURL('image/jpeg', 0.92)));
+$('be-img').addEventListener('click', () => fullscreen($('be-img').src));
 
 // ---------- Réglages ----------
 function renderSettings() {

@@ -96,18 +96,15 @@
       </div>
 
       <div class="card blog">
-        <div class="card-head"><h2>Journal de progression</h2><span class="eyebrow">avec réseau</span></div>
-        <p class="fine" style="margin-top:0">Le blog raconte ta progression, pas un fil Instagram : la photo d'origine, sa version retouchée, l'analyse, la recette et ce que tu en retiens.</p>
-        <label class="ctx">Titre de la photo
-          <input id="f-title" placeholder="Ex. : L'angle de la rue Vavin">
+        <div class="card-head"><h2>Partager sur le blog</h2><span class="eyebrow">avec réseau</span></div>
+        <p class="fine" style="margin-top:0">Ton espace : la photo, et ce que tu as envie d'en dire. Aucune note n'est publiée. La série et le n° viennent de la carte Caption ci-dessus.</p>
+        <label class="ctx">Titre (facultatif)
+          <input id="f-title" placeholder="Ex. : Between two lights">
         </label>
-        <label class="ctx">Ce que je voulais faire
-          <textarea id="f-intent" rows="2" placeholder="Ex. : montrer le contraste entre la pierre et le ciel gris"></textarea>
+        <label class="ctx">Ce que tu veux dire (facultatif)
+          <textarea id="f-text" rows="4" placeholder="Ce que tu as ressenti, ce qui t'a arrêté, l'histoire derrière la photo…"></textarea>
         </label>
-        <label class="ctx">Ce que j'en retiens
-          <textarea id="f-lesson" rows="2"></textarea>
-        </label>
-        <label class="ctx">Version retouchée (Snapseed) — pour l'avant/après
+        <label class="ctx">Version finale retouchée (sinon, c'est cette photo qui est publiée)
           <input id="f-after" type="file" accept="image/*">
         </label>
         <p id="after-state" class="fine"></p>
@@ -138,15 +135,20 @@
   <!-- MON BLOG -->
   <section id="view-blog" class="view">
     <h1>Mon blog</h1>
-    <p class="fine">Les articles en ligne, lus directement sur GitHub : modifie-les ou supprime-les depuis n'importe quel téléphone.</p>
+    <p class="fine">Ce qui est en ligne, lu directement sur GitHub : modifie ou supprime depuis n'importe quel téléphone.</p>
     <p id="blog-state" class="fine"></p>
+    <div id="series-box" hidden>
+      <h2 class="sub">Séries</h2>
+      <p class="fine">Une série, c'est un ensemble de photos qui racontent une histoire. Pour ajouter une photo à une série, donne-lui le même nom de série (et un n° pour l'ordre).</p>
+      <div id="series-edit"></div>
+    </div>
+    <h2 class="sub">Photos</h2>
     <div id="blog-list" class="blist"></div>
     <div id="blog-edit" class="card" hidden>
       <div class="card-head"><h2>Modifier l'article</h2><button id="be-close" class="chip">Fermer</button></div>
       <img id="be-img" class="be-img" alt="">
       <label class="ctx">Titre<input id="be-title"></label>
-      <label class="ctx">Ce que je voulais faire<textarea id="be-intent" rows="2"></textarea></label>
-      <label class="ctx">Ce que j'en retiens<textarea id="be-lesson" rows="2"></textarea></label>
+      <label class="ctx">Texte<textarea id="be-text" rows="4"></textarea></label>
       <div class="fields">
         <label>Lieu<input id="be-place"></label>
         <label>Série<input id="be-series"></label>
@@ -162,7 +164,8 @@
 
   <!-- REGLAGES -->
   <section id="view-settings" class="view">
-    <h1>Réglages</h1>
+    <div class="set-head"><h1>Réglages</h1><button id="set-back" class="chip">← Retour</button></div>
+    <p class="fine">Accès caché : touche 3 fois le logo, en haut à gauche.</p>
     <div class="card">
       <h2>Clé API Claude</h2>
       <p class="fine">Nécessaire seulement pour l'avis de Claude. Crée-la sur console.anthropic.com (compte séparé de ton abonnement Claude, facturé à l'usage : quelques centimes par photo). Elle est gardée uniquement sur ce téléphone.</p>
@@ -202,12 +205,12 @@
   <button data-view="analyse" class="on"><span>◩</span>Analyser</button>
   <button data-view="journal"><span>▦</span>Journal</button>
   <button data-view="blog"><span>◫</span>Mon blog</button>
-  <button data-view="settings"><span>⚙</span>Réglages</button>
 </nav>
 
 <div id="toast" class="toast" hidden></div>
 <div id="busy" class="busy" hidden><div class="spinner"></div><p id="busy-text">Analyse…</p></div>
 
 <script type="module" src="js/app.js"></script>
+<div id="fs" class="fs" hidden><img id="fs-img" alt=""><button id="fs-close" aria-label="Fermer">×</button></div>
 </body>
 </html>

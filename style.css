@@ -105,6 +105,20 @@ main { padding: 14px 14px 24px; max-width: 640px; margin: 0 auto; }
 .btn { display: block; width: 100%; margin-top: 10px; padding: 13px; border-radius: 12px; background: var(--paper); color: var(--bg); font-weight: 700; }
 .btn.ghost { background: transparent; color: var(--ink); border: 1px solid var(--line); }
 .btn:disabled { opacity: .45; }
+.sub { margin-top: 22px; }
+.set-head { display: flex; justify-content: space-between; align-items: center; }
+.serie-card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 12px; margin-top: 10px; }
+.serie-card b { font-size: 16px; }
+.serie-card small { color: var(--muted); font-size: 12px; }
+.serie-card textarea { margin-top: 8px; }
+.serie-card select { width: 100%; margin-top: 8px; font: inherit; padding: 8px; border-radius: 10px; border: 1px solid var(--line); background: #fff; color: var(--ink); }
+.serie-card .btn { margin-top: 8px; padding: 10px; }
+.mark { cursor: pointer; -webkit-tap-highlight-color: transparent; }
+#canvas { cursor: zoom-in; }
+.fs { position: fixed; inset: 0; z-index: 30; background: #0b0b0a; display: flex; align-items: center; justify-content: center; }
+.fs[hidden] { display: none; }
+.fs img { max-width: 100vw; max-height: 100vh; object-fit: contain; }
+.fs button { position: absolute; top: calc(8px + env(safe-area-inset-top)); right: 12px; font-size: 38px; color: #efeae0; background: none; padding: 8px 12px; }
 .btn.danger { background: transparent; color: var(--ko); border: 1px solid var(--ko); }
 .blist { display: grid; gap: 8px; margin-top: 12px; }
 .bitem { display: grid; grid-template-columns: 64px 1fr; gap: 12px; align-items: center; text-align: left; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 8px; }
