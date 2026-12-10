@@ -5,9 +5,10 @@ import { readExif, formatExif } from './exif.js';
 import { renderPreview } from './render.js';
 import { askClaude, explainError } from './ai.js';
 import { savePhoto, getPhoto, listPhotos, deletePhoto, settings } from './store.js';
-import { publishPost, checkAccess, blogUrl, explainGhError } from './github.js';
+import { publishPost, checkAccess, blogUrl, explainGhError, listPosts, updatePost, deletePost } from './github.js';
 
-export const APP_V = '1.1.1';
+export const APP_V = '1.2.0';
+const BLOG_REPO = 'FBS-STUDIOS/from-both-sides-photography';
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
@@ -40,6 +41,7 @@ function show(v) {
   document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.view === v));
   document.querySelectorAll('.view').forEach(s => s.classList.toggle('active', s.id === 'view-' + v));
   if (v === 'journal') renderJournal();
+  if (v === 'blog') loadBlog();
   window.scrollTo(0, 0);
 }
 
@@ -268,7 +270,7 @@ function renderAi() {
 
 // ---------- Publication sur le blog ----------
 function updatePublish() {
-  const token = settings.get('ghtoken'), repo = settings.get('repo');
+  const token = settings.get('ghtoken'), repo = settings.get('repo', BLOG_REPO);
   $('btn-publish').disabled = !navigator.onLine || !token || !repo;
   if (cur && cur.published) {
     $('btn-publish').textContent = 'Republier (mettre à jour)';
@@ -297,7 +299,7 @@ $('btn-publish').onclick = async () => {
       ai: cur.ai ? { note: cur.ai.note, verdict: cur.ai.verdict } : null,
       width: cur.measures.width, height: cur.measures.height
     };
-    const url = await publishPost({ token: settings.get('ghtoken'), repo: settings.get('repo'), blob: cur.after || cur.blob, before: cur.after ? cur.blob : null, post });
+    const url = await publishPost({ token: settings.get('ghtoken'), repo: settings.get('repo', BLOG_REPO), blob: cur.after || cur.blob, before: cur.after ? cur.blob : null, post });
     const first = !cur.published;
     cur.published = { id: post.id, postDate: post.date, url, date: Date.now() };
     persist();
@@ -331,6 +333,72 @@ async function renderJournal() {
   });
 }
 
+// ---------- Mon blog : modifier / supprimer les articles en ligne ----------
+let blogPosts = [], editing = null, newBlob = null;
+const ghAuth = () => ({ token: settings.get('ghtoken'), repo: settings.get('repo', BLOG_REPO) });
+const imgUrl = p => blogUrl(ghAuth().repo) + p.image + (p.v ? '?v=' + p.v : '');
+async function loadBlog() {
+  const { token } = ghAuth();
+  $('blog-edit').hidden = true; editing = null;
+  if (!token) { $('blog-state').textContent = 'Ajoute ton jeton GitHub dans Réglages pour gérer ton blog.'; $('blog-list').innerHTML = ''; return; }
+  if (!navigator.onLine) { $('blog-state').textContent = 'Pas de réseau : reviens ici une fois connecté.'; return; }
+  $('blog-state').textContent = 'Chargement…';
+  try { blogPosts = await listPosts(ghAuth()); renderBlogList(); }
+  catch (e) { console.error(e); $('blog-state').textContent = explainGhError(e); }
+}
+function renderBlogList() {
+  $('blog-state').textContent = blogPosts.length ? `${blogPosts.length} article${blogPosts.length > 1 ? 's' : ''} en ligne.` : 'Aucun article en ligne pour l\'instant.';
+  const sorted = blogPosts.slice().sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+  $('blog-list').innerHTML = sorted.map(p => `<button class="bitem${editing && editing.id === p.id ? ' on' : ''}" data-id="${esc(p.id)}"><img src="${esc(imgUrl(p))}" alt="" loading="lazy"><span><b>${esc(p.title || p.series || 'Sans titre')}</b><small>${new Date(p.date).toLocaleDateString('fr-FR')}${p.place ? ' · ' + esc(p.place) : ''}${p.global != null ? ' · ' + String(p.global).replace('.', ',') + '/10' : ''}</small></span></button>`).join('');
+  $('blog-list').querySelectorAll('.bitem').forEach(b => b.onclick = () => editPost(b.dataset.id));
+}
+function editPost(id) {
+  editing = blogPosts.find(p => p.id === id); newBlob = null;
+  if (!editing) return;
+  $('be-img').src = imgUrl(editing);
+  $('be-title').value = editing.title || ''; $('be-intent').value = editing.intention || ''; $('be-lesson').value = editing.lesson || '';
+  $('be-place').value = editing.place || ''; $('be-series').value = editing.series || ''; $('be-num').value = editing.number || '';
+  $('be-file-state').textContent = '';
+  $('blog-edit').hidden = false; renderBlogList();
+  $('blog-edit').scrollIntoView({ behavior: 'smooth' });
+}
+$('be-close').onclick = () => { $('blog-edit').hidden = true; editing = null; renderBlogList(); };
+$('be-file').onchange = async () => {
+  const f = $('be-file').files[0]; if (!f) return;
+  try {
+    const url = URL.createObjectURL(f); const img = await loadImage(url); URL.revokeObjectURL(url);
+    newBlob = await toBlob(img, 2000); // ré-encodée : sans EXIF ni GPS
+    $('be-img').src = URL.createObjectURL(newBlob);
+    $('be-file-state').textContent = 'Nouvelle photo prête : elle remplacera l\'ancienne à l\'enregistrement.';
+  } catch (e) { toast('Impossible de lire cette image'); }
+  $('be-file').value = '';
+};
+$('be-save').onclick = async () => {
+  if (!editing) return;
+  const changes = { title: $('be-title').value.trim(), intention: $('be-intent').value.trim(), lesson: $('be-lesson').value.trim(),
+    place: $('be-place').value.trim(), series: $('be-series').value.trim(), number: $('be-num').value.trim() };
+  if (!changes.title) { toast('Le titre ne peut pas être vide'); return; }
+  busy(true, 'Mise à jour du blog…');
+  try {
+    blogPosts = await updatePost({ ...ghAuth(), id: editing.id, changes, blob: newBlob });
+    toast('Article mis à jour'); editPost(editing.id);
+  } catch (e) { console.error(e); toast(explainGhError(e)); }
+  finally { busy(false); }
+};
+$('be-del').onclick = async () => {
+  if (!editing) return;
+  if (!confirm(`Supprimer « ${editing.title || 'cet article'} » du blog ?\n\nL'article et ses photos seront retirés du site. Ta photo reste dans le Journal de l'app.`)) return;
+  busy(true, 'Suppression…');
+  try {
+    const id = editing.id;
+    blogPosts = await deletePost({ ...ghAuth(), id });
+    // la photo du Journal n'est plus publiée
+    for (const r of await listPhotos()) if (r.published && r.published.id === id) { const { published, ...rest } = r; await savePhoto(rest); if (cur && cur.id === r.id) { delete cur.published; updatePublish(); } }
+    $('blog-edit').hidden = true; editing = null; renderBlogList(); toast('Article supprimé du blog');
+  } catch (e) { console.error(e); toast(explainGhError(e)); }
+  finally { busy(false); }
+};
+
 // ---------- Réglages ----------
 function renderSettings() {
   const key = settings.get('apikey');
@@ -339,10 +407,10 @@ function renderSettings() {
   $('s-place').value = settings.get('place');
   $('s-series').value = settings.get('series');
   $('s-num').value = settings.get('num');
-  $('s-repo').value = settings.get('repo', 'FBS-STUDIOS/from-both-sides-photography');
+  $('s-repo').value = settings.get('repo', BLOG_REPO);
   $('s-token').value = '';
   const tok = settings.get('ghtoken');
-  const url = blogUrl(settings.get('repo', 'FBS-STUDIOS/from-both-sides-photography'));
+  const url = blogUrl(settings.get('repo', BLOG_REPO));
   $('s-blog-state').innerHTML = (tok ? `Jeton enregistré (…${esc(tok.slice(-4))}).` : 'Aucun jeton enregistré.') + (url ? ` · <a href="${esc(url)}" target="_blank" rel="noopener">ouvrir le blog</a>` : '');
   $('version').textContent = 'Version ' + APP_V + ' · appui long sur une photo du journal pour la retirer.';
 }

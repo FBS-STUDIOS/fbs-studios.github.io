@@ -58,25 +58,58 @@ export async function publishPost({ token, repo, blob, before, post }) {
     entry.before = `photos/${post.id}-avant.jpg`;
     await putFile(token, repo, entry.before, before, `Avant retouche : ${post.title || post.id}`);
   }
-  // posts.json : on relit et on réessaie une fois si le fichier a bougé entre-temps
+  await writePosts(token, repo, list => [entry, ...list.filter(p => p.id !== entry.id)], `Journal : ${post.title || post.id}`);
+  return blogUrl(repo) + '#s=' + encodeURIComponent(outingId(entry));
+}
+
+// Lit posts.json directement dans le dépôt (toujours à jour, contrairement au site qui met ~1 min)
+async function readPosts(token, repo) {
+  try {
+    const cur = await gh('GET', `/repos/${repo}/contents/posts.json?t=${Date.now()}`, token);
+    return { sha: cur.sha, list: JSON.parse(textFromB64(cur.content)) };
+  } catch (e) { if (e.status === 404) return { sha: null, list: [] }; throw e; }
+}
+// Modifie posts.json ; on relit et on réessaie si le fichier a bougé entre-temps
+async function writePosts(token, repo, mutate, message) {
   for (let attempt = 0; attempt < 3; attempt++) {
-    let sha, list = [];
-    try {
-      const cur = await gh('GET', `/repos/${repo}/contents/posts.json`, token);
-      sha = cur.sha; list = JSON.parse(textFromB64(cur.content));
-    } catch (e) { if (e.status !== 404) throw e; }
-    list = list.filter(p => p.id !== entry.id);
-    list.unshift(entry);
+    const { sha, list } = await readPosts(token, repo);
+    const next = mutate(list);
     try {
       await gh('PUT', `/repos/${repo}/contents/posts.json`, token, {
-        message: `Journal : ${post.title || post.id}`,
-        content: b64FromText(JSON.stringify(list, null, 1) + '\n'),
-        ...(sha ? { sha } : {})
+        message, content: b64FromText(JSON.stringify(next, null, 1) + '\n'), ...(sha ? { sha } : {})
       });
-      return blogUrl(repo) + '#s=' + encodeURIComponent(outingId(entry));
+      return next;
     } catch (e) { if (e.status !== 409 && e.status !== 422) throw e; }
   }
   throw new Error('Le blog a été modifié en même temps, réessaie.');
+}
+
+export async function listPosts({ token, repo }) {
+  return (await readPosts(token, repo)).list;
+}
+
+// changes : champs texte à remplacer ; blob : nouvelle photo affichée (facultatif)
+export async function updatePost({ token, repo, id, changes, blob }) {
+  const { list } = await readPosts(token, repo);
+  const old = list.find(p => p.id === id);
+  if (!old) throw Object.assign(new Error('Cet article n\'existe plus sur le blog.'), { status: 410 });
+  if (blob) await putFile(token, repo, old.image, blob, `Photo remplacée : ${changes.title || old.title || id}`);
+  const stamp = blob ? { v: Date.now() } : {};
+  return writePosts(token, repo, l => l.map(p => p.id === id ? { ...p, ...changes, ...stamp } : p), `Journal modifié : ${changes.title || old.title || id}`);
+}
+
+export async function deletePost({ token, repo, id }) {
+  const { list } = await readPosts(token, repo);
+  const old = list.find(p => p.id === id);
+  if (!old) return list;
+  const next = await writePosts(token, repo, l => l.filter(p => p.id !== id), `Journal : suppression de ${old.title || id}`);
+  for (const path of [old.image, old.before].filter(Boolean)) {
+    try {
+      const f = await gh('GET', `/repos/${repo}/contents/${path}`, token);
+      await gh('DELETE', `/repos/${repo}/contents/${path}`, token, { message: `Photo supprimée : ${old.title || id}`, sha: f.sha });
+    } catch (e) { if (e.status !== 404) throw e; }
+  }
+  return next;
 }
 
 export function explainGhError(e) {

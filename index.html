@@ -134,6 +134,31 @@
     <div id="grid" class="grid"></div>
   </section>
 
+  <!-- MON BLOG -->
+  <section id="view-blog" class="view">
+    <h1>Mon blog</h1>
+    <p class="fine">Les articles en ligne, lus directement sur GitHub : modifie-les ou supprime-les depuis n'importe quel téléphone.</p>
+    <p id="blog-state" class="fine"></p>
+    <div id="blog-list" class="blist"></div>
+    <div id="blog-edit" class="card" hidden>
+      <div class="card-head"><h2>Modifier l'article</h2><button id="be-close" class="chip">Fermer</button></div>
+      <img id="be-img" class="be-img" alt="">
+      <label class="ctx">Titre<input id="be-title"></label>
+      <label class="ctx">Ce que je voulais faire<textarea id="be-intent" rows="2"></textarea></label>
+      <label class="ctx">Ce que j'en retiens<textarea id="be-lesson" rows="2"></textarea></label>
+      <div class="fields">
+        <label>Lieu<input id="be-place"></label>
+        <label>Série<input id="be-series"></label>
+        <label class="small">N°<input id="be-num" inputmode="numeric"></label>
+      </div>
+      <label class="ctx">Remplacer la photo affichée<input id="be-file" type="file" accept="image/*"></label>
+      <p id="be-file-state" class="fine"></p>
+      <button id="be-save" class="btn">Enregistrer les modifications</button>
+      <button id="be-del" class="btn danger">Supprimer l'article du blog</button>
+      <p class="fine">Le blog se met à jour en une minute environ.</p>
+    </div>
+  </section>
+
   <!-- REGLAGES -->
   <section id="view-settings" class="view">
     <h1>Réglages</h1>
@@ -175,6 +200,7 @@
 <nav class="tabs">
   <button data-view="analyse" class="on"><span>◩</span>Analyser</button>
   <button data-view="journal"><span>▦</span>Journal</button>
+  <button data-view="blog"><span>◫</span>Mon blog</button>
   <button data-view="settings"><span>⚙</span>Réglages</button>
 </nav>
 

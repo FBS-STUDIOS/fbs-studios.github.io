@@ -105,6 +105,15 @@ main { padding: 14px 14px 24px; max-width: 640px; margin: 0 auto; }
 .btn { display: block; width: 100%; margin-top: 10px; padding: 13px; border-radius: 12px; background: var(--paper); color: var(--bg); font-weight: 700; }
 .btn.ghost { background: transparent; color: var(--ink); border: 1px solid var(--line); }
 .btn:disabled { opacity: .45; }
+.btn.danger { background: transparent; color: var(--ko); border: 1px solid var(--ko); }
+.blist { display: grid; gap: 8px; margin-top: 12px; }
+.bitem { display: grid; grid-template-columns: 64px 1fr; gap: 12px; align-items: center; text-align: left; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 8px; }
+.bitem.on { border-color: var(--ink); }
+.bitem img { width: 64px; height: 80px; object-fit: cover; border-radius: 6px; background: #ddd6c9; }
+.bitem b { display: block; font-size: 15px; }
+.bitem small { color: var(--muted); font-size: 12px; }
+.be-img { width: 100%; max-height: 46vh; object-fit: contain; border-radius: 8px; margin-bottom: 6px; background: #ddd6c9; }
+#blog-edit .ctx, #blog-edit .fields { margin-top: 10px; }
 .ctx { font-size: 13px; color: var(--muted); display: flex; flex-direction: column; gap: 6px; }
 .ai { border-color: var(--line); }
 .ai-block { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); }
