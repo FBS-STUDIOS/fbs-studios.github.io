@@ -8,7 +8,7 @@ import { savePhoto, getPhoto, listPhotos, deletePhoto, settings } from './store.
 import { publishPost, checkAccess, blogUrl, explainGhError, listPosts, updatePost, deletePost, listSeries, saveSeries, getSite, saveSite } from './github.js';
 import { applyTheme, renderSwatches, FONTS, loadFont } from './themes.js';
 
-export const APP_V = '2.6.0';
+export const APP_V = '2.6.1';
 const BLOG_REPO = 'FBS-STUDIOS/from-both-sides-photography';
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -829,20 +829,33 @@ async function loadStats() {
   const base = `https://${code}.goatcounter.com`;
   $('st-dash').href = base;
   $('st-me').href = blogUrl(settings.get('repo', BLOG_REPO)) + '?nostats';
-  const counter = (path, start) => fetch(`${base}/counter/${encodeURIComponent(path)}.json${start ? '?start=' + start : ''}`).then(r => r.ok ? r.json().then(j => j.count) : (r.status === 404 ? '0' : Promise.reject(r.status)));
-  const cells = [['st-week', 'TOTAL', 'week'], ['st-month', 'TOTAL', 'month'], ['st-all', 'TOTAL', ''], ['st-share-m', 'partage', 'month'], ['st-share-all', 'partage', '']];
-  const res = await Promise.allSettled(cells.map(([, p, st]) => counter(p, st)));
-  let failed = 0;
-  res.forEach((r, i) => { $(cells[i][0]).textContent = r.status === 'fulfilled' ? r.value : '–'; if (r.status !== 'fulfilled') failed++; });
-  $('st-state').textContent = failed === cells.length
-    ? 'Chiffres indisponibles : vérifie le code, et active « Allow adding visitor counts on your website » dans les réglages de GoatCounter (Settings).'
-    : 'Les totaux sont mis à jour par GoatCounter environ toutes les 4 heures.';
-  // Détail : d'où viennent les visiteurs (Instagram, WhatsApp…) et pages les plus vues
   const key = settings.get('gckey');
+  const day = n => new Date(Date.now() - n * 864e5).toISOString().slice(0, 10), today = day(0);
+  const api = p => fetch(`${base}/api/v0/${p}`, { headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' } }).then(r => r.ok ? r.json() : Promise.reject(r.status));
+  const nf = n => Number(n || 0).toLocaleString('fr-FR');
+  const cells = ['st-week', 'st-month', 'st-all', 'st-share-m', 'st-share-all'];
+  let failed = 0, why = '';
+  if (key) {
+    // avec la clé : chiffres exacts via l'API (rien n'est rendu public)
+    const res = await Promise.allSettled([day(6), day(29), '2020-01-01'].map(st => api(`stats/total?start=${st}&end=${today}`)));
+    const v = res.map(r => (r.status === 'fulfilled' ? r.value : null));
+    const vals = [v[0] && nf(v[0].total - (v[0].total_events || 0)), v[1] && nf(v[1].total - (v[1].total_events || 0)), v[2] && nf(v[2].total - (v[2].total_events || 0)), v[1] && nf(v[1].total_events), v[2] && nf(v[2].total_events)];
+    vals.forEach((x, i) => { $(cells[i]).textContent = x == null ? '–' : x; if (x == null) failed++; });
+    const err = res.find(r => r.status === 'rejected');
+    if (err) why = err.reason === 401 || err.reason === 403 ? 'La clé API est refusée : elle doit avoir la permission « Read statistics » sur ce site.' : 'GoatCounter ne répond pas pour le moment, réessaie plus tard.';
+  } else {
+    // sans clé : compteur public (réglage « Allow adding visitor counts » à activer chez GoatCounter)
+    const counter = (path, start) => fetch(`${base}/counter/${encodeURIComponent(path)}.json${start ? '?start=' + start : ''}`).then(r => r.ok ? r.json().then(j => j.count) : (r.status === 404 ? '0' : Promise.reject(r.status)));
+    const q = [['TOTAL', 'week'], ['TOTAL', 'month'], ['TOTAL', ''], ['partage', 'month'], ['partage', '']];
+    const res = await Promise.allSettled(q.map(([p, st]) => counter(p, st)));
+    res.forEach((r, i) => { $(cells[i]).textContent = r.status === 'fulfilled' ? r.value : '–'; if (r.status !== 'fulfilled') failed++; });
+    why = 'Ajoute ta clé API ci-dessus (permission « Read statistics »), ou active « Allow adding visitor counts on your website » dans les réglages de GoatCounter.';
+  }
+  $('st-state').textContent = failed ? 'Chiffres indisponibles. ' + why : 'Mis à jour à l\'instant.';
+  // Détail : d'où viennent les visiteurs (Instagram, WhatsApp…) et pages les plus vues
   $('st-detail').innerHTML = '';
   if (!key) return;
-  const start = new Date(Date.now() - 30 * 864e5).toISOString().slice(0, 10);
-  const api = p => fetch(`${base}/api/v0/${p}`, { headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' } }).then(r => r.ok ? r.json() : Promise.reject(r.status));
+  const start = day(29);
   try {
     const [refs, hits] = await Promise.all([api(`stats/toprefs?start=${start}&limit=6`), api(`stats/hits?start=${start}&limit=8`)]);
     const li = (n, c) => `<li><span>${esc(n)}</span><b>${c}</b></li>`;
