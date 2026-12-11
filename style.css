@@ -256,3 +256,25 @@ body.editing #st-retouche { margin-top: 0; }
 body.editing .live-mini:not(:empty) { display: block; }
 .live-mini .up { color: var(--ok); font-weight: 700; }
 .live-mini .down { color: var(--ko); font-weight: 700; }
+
+/* Ouverture : logo, flash, envol vers le coin */
+.splash { position: fixed; inset: 0; z-index: 100; display: flex; align-items: center; justify-content: center; background-color: var(--paper); transition: background-color .65s ease .05s, opacity .4s; animation: splashSafety .3s 5s forwards; }
+.splash-logo { width: 140px; height: 140px; border-radius: 50%; box-shadow: 0 0 0 3px var(--bg), 0 12px 44px rgba(0,0,0,.35); animation: splashIn .8s cubic-bezier(.2,.8,.2,1) both; transition: transform .7s cubic-bezier(.65,0,.25,1), box-shadow .7s; }
+.splash::after { content: ""; position: absolute; inset: 0; background: #fff; opacity: 0; pointer-events: none; }
+.splash.flash::after { animation: camFlash .5s ease-out; }
+.splash.fly { background-color: transparent; }
+.splash.fly .splash-logo { box-shadow: none; }
+.splash.gone { opacity: 0; }
+body.intro .mark { visibility: hidden; }
+@keyframes splashIn { from { opacity: 0; transform: scale(.82); } to { opacity: 1; transform: scale(1); } }
+@keyframes camFlash { 0% { opacity: 0; } 12% { opacity: .95; } 100% { opacity: 0; } }
+@keyframes splashSafety { to { opacity: 0; visibility: hidden; } }
+/* Listes avec vignettes (séries, ordre des photos) */
+.order.photos .order-row img { width: 38px; height: 46px; object-fit: cover; border-radius: 6px; flex: none; }
+.order.photos .order-row span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.order.photos .order-row em { font-size: 11px; color: var(--muted); }
+#lo-custom { margin: 8px 0 4px; }
+.serie-card .order.photos { margin-bottom: 8px; }
+.tile.picked { outline: 3px solid var(--paper); outline-offset: -3px; }
+.tile.picked::after { content: "✓"; position: absolute; right: 6px; top: 6px; width: 22px; height: 22px; border-radius: 50%; background: var(--paper); color: var(--bg); font-size: 13px; line-height: 22px; text-align: center; }
+.hero-edit img { width: 100%; max-height: 180px; object-fit: cover; border-radius: 10px; }

@@ -100,6 +100,11 @@ export async function saveSite({ token, repo, mutate, message }) {
   return writeJson(token, repo, 'site.json', s => mutate(Array.isArray(s) ? {} : s), message);
 }
 
+// Modifications groupées (séries, ordre) en une seule écriture
+export const editPosts = ({ token, repo, mutate, message }) => writePosts(token, repo, mutate, message);
+export const editSeries = ({ token, repo, mutate, message }) => writeJson(token, repo, 'series.json', mutate, message);
+export const uploadImage = ({ token, repo, path, blob, message }) => putFile(token, repo, path, blob, message);
+
 export async function listPosts({ token, repo }) {
   return (await readPosts(token, repo)).list;
 }

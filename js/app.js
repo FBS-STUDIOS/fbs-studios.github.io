@@ -5,10 +5,10 @@ import { readExif, formatExif } from './exif.js';
 import { renderPreview } from './render.js';
 import { askClaude, explainError } from './ai.js';
 import { savePhoto, getPhoto, listPhotos, deletePhoto, settings } from './store.js';
-import { publishPost, checkAccess, blogUrl, explainGhError, listPosts, updatePost, deletePost, listSeries, saveSeries, getSite, saveSite } from './github.js';
+import { publishPost, checkAccess, blogUrl, explainGhError, listPosts, updatePost, deletePost, listSeries, saveSeries, getSite, saveSite, editPosts, editSeries, uploadImage } from './github.js';
 import { applyTheme, renderSwatches, FONTS, loadFont } from './themes.js';
 
-export const APP_V = '2.7.0';
+export const APP_V = '2.8.0';
 const BLOG_REPO = 'FBS-STUDIOS/from-both-sides-photography';
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -599,7 +599,7 @@ $('blog-manage-btn').onclick = () => {
 };
 async function loadBlog() {
   const { token } = ghAuth();
-  $('blog-edit').hidden = true; editing = null;
+  $('blog-edit').hidden = true; editing = null; srDrafts = [];
   if (!token) { $('blog-state').textContent = 'Ajoute ton jeton GitHub dans les réglages (appui long sur le logo) pour gérer ton blog.'; $('blog-list').innerHTML = ''; return; }
   if (!navigator.onLine) { $('blog-state').textContent = 'Pas de réseau : reviens ici une fois connecté.'; return; }
   $('blog-state').textContent = 'Chargement…';
@@ -622,7 +622,11 @@ function renderLayout() {
     if (ia >= 0 || ib >= 0) return (ia < 0 ? 1e9 : ia) - (ib < 0 ? 1e9 : ib);
     return last(b).localeCompare(last(a));
   });
-  layout = { sections, series: names, photoOrder: lo.photoOrder || 'recent' };
+  // ordre à la main : celui enregistré, les nouvelles photos en tête
+  const saved = Array.isArray(lo.photoIds) ? lo.photoIds : [];
+  const recent = blogPosts.slice().sort((a, b) => (b.date || '').localeCompare(a.date || '')).map(p => p.id);
+  const photoIds = [...recent.filter(id => !saved.includes(id)), ...saved.filter(id => recent.includes(id))];
+  layout = { sections, series: names, photoOrder: lo.photoOrder || 'recent', photoIds };
   drawLayout();
 }
 function drawLayout() {
@@ -632,6 +636,16 @@ function drawLayout() {
   $('lo-series').innerHTML = layout.series.map((n, i) => row(n, i, layout.series.length)).join('');
   $('lo-series').hidden = $('lo-series-h').hidden = layout.series.length < 2;
   $('lo-photos').value = layout.photoOrder;
+  $('lo-custom').hidden = layout.photoOrder !== 'custom';
+  if (layout.photoOrder === 'custom') {
+    const P = layout.photoIds, n = P.length;
+    $('lo-custom').innerHTML = P.map((id, i) => { const p = blogPosts.find(x => x.id === id); return `<div class="order-row" data-i="${i}"><img src="${esc(imgUrl(p))}" alt=""><span>${i + 1}. ${esc(postLabel(p))}</span><button data-d="top" ${i === 0 ? 'disabled' : ''} aria-label="Tout en haut">⤒</button><button data-d="-1" ${i === 0 ? 'disabled' : ''} aria-label="Monter">↑</button><button data-d="1" ${i === n - 1 ? 'disabled' : ''} aria-label="Descendre">↓</button></div>`; }).join('');
+    $('lo-custom').querySelectorAll('.order-row').forEach(r => r.querySelectorAll('button').forEach(b => b.onclick = () => {
+      const i = +r.dataset.i;
+      if (b.dataset.d === 'top') P.unshift(...P.splice(i, 1)); else { const j = i + +b.dataset.d; [P[i], P[j]] = [P[j], P[i]]; }
+      drawLayout();
+    }));
+  }
   const move = (arr, i, d) => { const j = i + d; [arr[i], arr[j]] = [arr[j], arr[i]]; drawLayout(); };
   $('lo-sections').querySelectorAll('.order-row').forEach(r => {
     const i = +r.dataset.i;
@@ -640,9 +654,9 @@ function drawLayout() {
   });
   $('lo-series').querySelectorAll('.order-row').forEach(r => r.querySelectorAll('button').forEach(b => b.onclick = () => move(layout.series, +r.dataset.i, +b.dataset.d)));
 }
-$('lo-photos').onchange = () => { layout.photoOrder = $('lo-photos').value; };
+$('lo-photos').onchange = () => { layout.photoOrder = $('lo-photos').value; drawLayout(); };
 $('lo-save').onclick = async () => {
-  const value = { sections: layout.sections, seriesOrder: layout.series, photoOrder: layout.photoOrder };
+  const value = { sections: layout.sections, seriesOrder: layout.series, photoOrder: layout.photoOrder, photoIds: layout.photoIds };
   busy(true, 'Enregistrement…');
   try {
     site = await saveSite({ ...ghAuth(), mutate: s => ({ ...s, layout: value }), message: 'Organisation du blog modifiée' });
@@ -686,7 +700,41 @@ function renderSiteEdit() {
   });
   renderLayout();
   renderTexts();
+  renderHero();
 }
+// Photo d'en-tête : toujours enregistrée sous photos/hero.jpg (une seule, remplacée à chaque changement)
+function renderHero() {
+  const h = site.hero;
+  $('hero-img').hidden = $('hero-del').hidden = !h;
+  if (h) $('hero-img').src = blogUrl(ghAuth().repo) + h.image + '?v=' + (h.v || 0);
+  $('hero-state').textContent = h ? 'En haut de la page d\'accueil du blog.' : 'Aucune : le blog commence directement par l\'accroche.';
+}
+async function setHero(blob) {
+  busy(true, 'Envoi de la photo d\'en-tête…');
+  try {
+    await uploadImage({ ...ghAuth(), path: 'photos/hero.jpg', blob, message: 'Photo d\'en-tête' });
+    site = await saveSite({ ...ghAuth(), message: 'Photo d\'en-tête', mutate: s => ({ ...s, hero: { image: 'photos/hero.jpg', v: Date.now() } }) });
+    renderHero(); toast('Photo d\'en-tête en ligne dans une minute environ');
+  } catch (e) { console.error(e); toast(explainGhError(e)); }
+  finally { busy(false); }
+}
+$('hero-pick').onclick = async () => {
+  const [id] = await pickPosts({ title: 'Photo d\'en-tête', posts: blogPosts.slice().sort((a, b) => (b.date || '').localeCompare(a.date || '')) });
+  const p = id && blogPosts.find(x => x.id === id); if (!p) return;
+  try { await setHero(await (await fetch(imgUrl(p))).blob()); } catch (e) { toast('Impossible de récupérer cette photo'); }
+};
+$('hero-file').onchange = async () => {
+  const f = $('hero-file').files[0]; $('hero-file').value = ''; if (!f) return;
+  const url = URL.createObjectURL(f);
+  try { const img = await loadImage(url); await setHero(await toBlob(img, 2400)); } // ré-encodée : sans EXIF ni GPS
+  catch { toast('Impossible de lire cette image'); } finally { URL.revokeObjectURL(url); }
+};
+$('hero-del').onclick = async () => {
+  if (!confirm('Retirer la photo d\'en-tête du blog ?')) return;
+  busy(true, 'Enregistrement…');
+  try { site = await saveSite({ ...ghAuth(), message: 'Photo d\'en-tête retirée', mutate: s => { const { hero, ...rest } = s; return rest; } }); renderHero(); toast('Photo d\'en-tête retirée'); }
+  catch (e) { console.error(e); toast(explainGhError(e)); } finally { busy(false); }
+};
 $('si-save').onclick = async () => {
   const tagline = $('si-tagline').value.trim(), about = $('si-about').value.trim();
   busy(true, 'Enregistrement…');
@@ -740,30 +788,107 @@ $('tx-del').onclick = async () => {
   finally { busy(false); }
 };
 
-function renderSeriesEdit() {
-  const groups = {};
-  for (const p of blogPosts) if (p.series) (groups[p.series] ||= []).push(p);
-  const names = Object.keys(groups).sort();
-  $('series-box').hidden = !names.length;
-  $('series-edit').innerHTML = names.map((n, i) => {
-    const shots = groups[n].sort((a, b) => (+a.number || 0) - (+b.number || 0));
-    const meta = blogSeries.find(x => x.name === n) || {};
-    return `<div class="serie-card" data-i="${i}"><b>${esc(n)}</b> <small>${shots.length} photo${shots.length > 1 ? 's' : ''}</small>
-      <textarea rows="4" placeholder="L'histoire de cette série : ce qui l'a fait naître, ce qu'elle raconte… (sépare les paragraphes par une ligne vide)">${esc(meta.story || '')}</textarea>
-      <select aria-label="Photo de couverture">${shots.map(p => `<option value="${esc(p.id)}"${p.id === (meta.cover || shots[0].id) ? ' selected' : ''}>Couverture : ${esc(p.title || ('photo n°' + (p.number || '?')))}</option>`).join('')}</select>
-      <button class="btn">Enregistrer le récit</button></div>`;
-  }).join('');
-  $('series-edit').querySelectorAll('.serie-card').forEach(c => c.querySelector('.btn').onclick = async () => {
-    const name = names[+c.dataset.i];
-    busy(true, 'Enregistrement du récit…');
-    try {
-      blogSeries = await saveSeries({ ...ghAuth(), name, story: c.querySelector('textarea').value.trim(), cover: c.querySelector('select').value });
-      toast('Récit enregistré');
-    } catch (e) { console.error(e); toast(explainGhError(e)); }
-    finally { busy(false); }
+// ---------- Choisir des photos déjà sur le blog ----------
+function pickPosts({ title, posts, multi, label }) {
+  return new Promise(resolve => {
+    const chosen = new Set();
+    $('bp-title').textContent = title;
+    $('bp-grid').innerHTML = posts.length ? posts.map(p => `<button class="tile" data-id="${esc(p.id)}" style="background-image:url('${esc(imgUrl(p))}')">${label && label(p) ? `<span class="pub">${esc(label(p))}</span>` : ''}</button>`).join('') : '<p class="fine">Aucune photo à proposer.</p>';
+    $('bp-ok').hidden = !multi; $('bp-ok').textContent = 'Ajouter';
+    const close = ids => { $('bpicker').hidden = true; resolve(ids); };
+    $('bp-grid').querySelectorAll('.tile').forEach(t => t.onclick = () => {
+      if (!multi) return close([t.dataset.id]);
+      chosen.has(t.dataset.id) ? chosen.delete(t.dataset.id) : chosen.add(t.dataset.id);
+      t.classList.toggle('picked', chosen.has(t.dataset.id));
+      $('bp-ok').textContent = chosen.size ? `Ajouter ${chosen.size} photo${chosen.size > 1 ? 's' : ''}` : 'Ajouter';
+    });
+    $('bp-ok').onclick = () => close([...chosen]);
+    $('bp-close').onclick = () => close([]);
+    $('bpicker').hidden = false;
   });
 }
+const postLabel = p => p.title || (p.series ? `${p.series} n°${p.number || '?'}` : new Date(p.date).toLocaleDateString('fr-FR'));
+
+// ---------- Séries : créer, ajouter des photos, ranger, renommer, supprimer ----------
+let srDrafts = [];
+function buildSeriesDrafts() {
+  const names = [...new Set([...blogSeries.map(x => x.name), ...blogPosts.filter(p => p.series).map(p => p.series)])].filter(Boolean);
+  srDrafts = names.map(n => {
+    const meta = blogSeries.find(x => x.name === n) || {};
+    const ids = blogPosts.filter(p => p.series === n).sort((a, b) => (+a.number || 0) - (+b.number || 0) || (a.date || '').localeCompare(b.date || '')).map(p => p.id);
+    return { orig: n, name: n, story: meta.story || '', cover: meta.cover || '', ids };
+  });
+}
+function renderSeriesEdit() {
+  $('series-box').hidden = false;
+  const byId = id => blogPosts.find(p => p.id === id);
+  $('series-edit').innerHTML = srDrafts.length ? srDrafts.map((d, i) => `<div class="serie-card" data-i="${i}">
+      <label class="ctx">Nom de la série<input class="sr-name" value="${esc(d.name)}"></label>
+      <textarea class="sr-story" rows="4" placeholder="L'histoire de cette série : ce qui l'a fait naître, ce qu'elle raconte… (sépare les paragraphes par une ligne vide)">${esc(d.story)}</textarea>
+      <p class="ctx" style="margin-bottom:6px">${d.ids.length ? `${d.ids.length} photo${d.ids.length > 1 ? 's' : ''}, dans l'ordre du récit` : 'Aucune photo pour l\'instant'}</p>
+      <div class="order photos">${d.ids.map((id, k) => { const p = byId(id); return p ? `<div class="order-row" data-k="${k}"><img src="${esc(imgUrl(p))}" alt=""><span>${k + 1}. ${esc(postLabel(p))}${(d.cover || d.ids[0]) === id ? ' <em>couverture</em>' : ''}</span><button data-a="cover" title="Couverture" aria-label="Couverture">★</button><button data-a="-1" ${k === 0 ? 'disabled' : ''} aria-label="Monter">↑</button><button data-a="1" ${k === d.ids.length - 1 ? 'disabled' : ''} aria-label="Descendre">↓</button><button data-a="del" aria-label="Retirer de la série">✕</button></div>` : ''; }).join('')}</div>
+      <button class="chip sr-add">+ Ajouter des photos</button>
+      <button class="btn sr-save">Enregistrer la série</button>
+      <button class="link danger sr-del">Supprimer la série (les photos restent sur le blog)</button>
+    </div>`).join('') : '<p class="fine">Aucune série pour l\'instant.</p>';
+  $('series-edit').querySelectorAll('.serie-card').forEach(c => {
+    const d = srDrafts[+c.dataset.i];
+    c.querySelector('.sr-name').oninput = e => { d.name = e.target.value.trim(); };
+    c.querySelector('.sr-story').oninput = e => { d.story = e.target.value; };
+    c.querySelectorAll('.order-row').forEach(r => r.querySelectorAll('button').forEach(b => b.onclick = () => {
+      const k = +r.dataset.k, a = b.dataset.a;
+      if (a === 'del') d.ids.splice(k, 1);
+      else if (a === 'cover') d.cover = d.ids[k];
+      else { const j = k + +a; [d.ids[k], d.ids[j]] = [d.ids[j], d.ids[k]]; }
+      renderSeriesEdit();
+    }));
+    c.querySelector('.sr-add').onclick = async () => {
+      const ids = await pickPosts({ title: `Ajouter à « ${d.name || 'la série'} »`, multi: true, posts: blogPosts.filter(p => !d.ids.includes(p.id)), label: p => p.series ? 'dans ' + p.series : '' });
+      if (ids.length) { d.ids.push(...ids); renderSeriesEdit(); toast('Pense à enregistrer la série'); }
+    };
+    c.querySelector('.sr-save').onclick = () => saveSerie(d);
+    c.querySelector('.sr-del').onclick = () => deleteSerie(d);
+  });
+}
+$('sr-new').onclick = () => {
+  const name = (prompt('Nom de la nouvelle série (ex. : Paris After Dark)') || '').trim();
+  if (!name) return;
+  if (srDrafts.some(d => d.name.toLowerCase() === name.toLowerCase())) { toast('Cette série existe déjà'); return; }
+  srDrafts.unshift({ orig: null, name, story: '', cover: '', ids: [] });
+  renderSeriesEdit();
+  $('series-edit').querySelector('.sr-add').click();
+};
+async function saveSerie(d) {
+  if (!d.name) { toast('Donne un nom à la série'); return; }
+  if (srDrafts.some(x => x !== d && x.name.toLowerCase() === d.name.toLowerCase())) { toast('Une autre série porte déjà ce nom'); return; }
+  busy(true, 'Enregistrement de la série…');
+  try {
+    blogPosts = await editPosts({ ...ghAuth(), message: `Série : ${d.name}`, mutate: list => list.map(p => {
+      const k = d.ids.indexOf(p.id);
+      if (k >= 0) return { ...p, series: d.name, number: String(k + 1) };
+      if (p.series && (p.series === d.orig || p.series === d.name)) return { ...p, series: '', number: '' };
+      return p;
+    }) });
+    const cover = d.ids.includes(d.cover) ? d.cover : (d.ids[0] || '');
+    blogSeries = await editSeries({ ...ghAuth(), message: `Série : ${d.name}`, mutate: l => [...l.filter(x => x.name !== d.orig && x.name !== d.name), { name: d.name, story: d.story.trim(), cover }] });
+    toast(d.ids.length ? 'Série enregistrée : en ligne dans une minute environ' : 'Série enregistrée (elle apparaîtra sur le blog dès qu\'elle aura une photo)');
+    buildSeriesDrafts(); renderBlogList(); renderLayout();
+  } catch (e) { console.error(e); toast(explainGhError(e)); }
+  finally { busy(false); }
+}
+async function deleteSerie(d) {
+  if (!d.orig) { srDrafts = srDrafts.filter(x => x !== d); renderSeriesEdit(); return; }
+  if (!confirm(`Supprimer la série « ${d.orig} » ?\n\nSes photos restent sur le blog, simplement hors série. Son récit est effacé.`)) return;
+  busy(true, 'Suppression de la série…');
+  try {
+    blogPosts = await editPosts({ ...ghAuth(), message: `Série supprimée : ${d.orig}`, mutate: list => list.map(p => p.series === d.orig ? { ...p, series: '', number: '' } : p) });
+    blogSeries = await editSeries({ ...ghAuth(), message: `Série supprimée : ${d.orig}`, mutate: l => l.filter(x => x.name !== d.orig) });
+    toast('Série supprimée'); buildSeriesDrafts(); renderBlogList(); renderLayout();
+  } catch (e) { console.error(e); toast(explainGhError(e)); }
+  finally { busy(false); }
+}
 function renderBlogList() {
+  if (!srDrafts.length || srDrafts.every(d => d.orig)) buildSeriesDrafts(); // garde une nouvelle série pas encore enregistrée
   renderSeriesEdit();
   $('blog-state').textContent = blogPosts.length ? `${blogPosts.length} article${blogPosts.length > 1 ? 's' : ''} en ligne.` : 'Aucun article en ligne pour l\'instant.';
   const sorted = blogPosts.slice().sort((a, b) => (b.date || '').localeCompare(a.date || ''));
@@ -989,7 +1114,27 @@ function renderHomeIntro() {
   document.querySelectorAll('.drop-title').forEach(t => (t.textContent = fr ? 'Choisir une photo' : 'Choose a photo'));
 }
 
+// ---------- Ouverture : le logo, un flash d'appareil photo, puis il s'envole à sa place ----------
+function intro() {
+  const sp = $('splash'); if (!sp) return;
+  const logo = sp.querySelector('.splash-logo'), mark = document.querySelector('.mark');
+  const done = () => { sp.remove(); document.body.classList.remove('intro'); };
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) { setTimeout(() => { sp.classList.add('gone'); setTimeout(done, 400); }, 1000); return; }
+  setTimeout(() => {
+    sp.classList.add('flash'); // l'éclair
+    if (navigator.vibrate) navigator.vibrate(10);
+    setTimeout(() => {
+      if (mark.src) logo.src = mark.src; // le logo prend les couleurs choisies, caché par l'éclair
+      const a = logo.getBoundingClientRect(), b = mark.getBoundingClientRect();
+      logo.style.transform = `translate(${b.left + b.width / 2 - (a.left + a.width / 2)}px, ${b.top + b.height / 2 - (a.top + a.height / 2)}px) scale(${b.width / a.width})`;
+      sp.classList.add('fly');
+      setTimeout(done, 800);
+    }, 140);
+  }, 1500);
+}
+
 // ---------- Démarrage ----------
+intro();
 renderHomeIntro();
 applyTheme(settings.get('theme', 'logo'));
 renderSettings();
