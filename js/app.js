@@ -8,7 +8,7 @@ import { savePhoto, getPhoto, listPhotos, deletePhoto, settings } from './store.
 import { publishPost, checkAccess, blogUrl, explainGhError, listPosts, updatePost, deletePost, listSeries, saveSeries, getSite, saveSite, editPosts, editSeries, uploadImage } from './github.js';
 import { applyTheme, renderSwatches, FONTS, loadFont } from './themes.js';
 
-export const APP_V = '2.9.0';
+export const APP_V = '2.9.1';
 const BLOG_REPO = 'FBS-STUDIOS/from-both-sides-photography';
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
