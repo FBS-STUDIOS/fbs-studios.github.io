@@ -54,7 +54,11 @@ export function applyTheme(key) {
       for (let k = 0; k < 3; k++) p[i + k] = A[k] + (B[k] - A[k]) * l;
     }
     x.putImageData(d, 0, 0); mark.src = c.toDataURL('image/png');
+    // le logo de l'écran d'ouverture aussi, puis on peut le montrer
+    const sp = document.getElementById('splash');
+    if (sp) { sp.querySelector('.splash-logo').src = mark.src; sp.classList.add('ready'); }
   };
+  img.onerror = () => { const sp = document.getElementById('splash'); if (sp) sp.classList.add('ready'); };
   img.src = logoSrc;
 }
 

@@ -8,7 +8,7 @@ import { savePhoto, getPhoto, listPhotos, deletePhoto, settings } from './store.
 import { publishPost, checkAccess, blogUrl, explainGhError, listPosts, updatePost, deletePost, listSeries, saveSeries, getSite, saveSite, editPosts, editSeries, uploadImage } from './github.js';
 import { applyTheme, renderSwatches, FONTS, loadFont } from './themes.js';
 
-export const APP_V = '2.8.1';
+export const APP_V = '2.8.2';
 const BLOG_REPO = 'FBS-STUDIOS/from-both-sides-photography';
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -1131,9 +1131,10 @@ function intro() {
   const sp = $('splash'); if (!sp) return;
   const logo = sp.querySelector('.splash-logo'), mark = document.querySelector('.mark');
   const done = () => { sp.remove(); document.body.classList.remove('intro'); };
+  setTimeout(() => sp.classList.add('ready'), 700); // au cas où le logo coloré tarde
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) { setTimeout(() => { sp.classList.add('gone'); setTimeout(done, 400); }, 1000); return; }
   setTimeout(() => {
-    sp.classList.add('flash'); // l'éclair
+    sp.classList.add('ready', 'flash'); // l'éclair
     if (navigator.vibrate) navigator.vibrate(10);
     setTimeout(() => {
       if (mark.src) logo.src = mark.src; // le logo prend les couleurs choisies, caché par l'éclair
