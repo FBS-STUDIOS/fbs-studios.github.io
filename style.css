@@ -303,3 +303,6 @@ body.intro .mark { visibility: hidden; }
 @keyframes cfBottom { 0% { transform: translateY(101%); } 14%, 19% { transform: translateY(0); } 40%, 100% { transform: translateY(101%); } }
 .develop { animation: develop 1.3s ease-out; }
 @keyframes develop { 0%, 25% { filter: brightness(2.3) contrast(.55) saturate(0) blur(3px); transform: scale(1.02); } 70% { filter: brightness(1.1) contrast(.95) saturate(.85) blur(0); transform: none; } 100% { filter: none; transform: none; } }
+
+.wa-thumb { width: 44px; height: 44px; object-fit: cover; border-radius: 8px; }
+#wa-edit .serie-card .order-row { margin-bottom: 8px; }

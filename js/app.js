@@ -8,7 +8,7 @@ import { savePhoto, getPhoto, listPhotos, deletePhoto, settings } from './store.
 import { publishPost, checkAccess, blogUrl, explainGhError, listPosts, updatePost, deletePost, listSeries, saveSeries, getSite, saveSite, editPosts, editSeries, uploadImage } from './github.js';
 import { applyTheme, renderSwatches, FONTS, loadFont } from './themes.js';
 
-export const APP_V = '2.9.1';
+export const APP_V = '2.10.0';
 const BLOG_REPO = 'FBS-STUDIOS/from-both-sides-photography';
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -616,7 +616,7 @@ async function loadBlog() {
   catch (e) { console.error(e); $('blog-state').textContent = explainGhError(e); }
 }
 // ---------- Organisation du blog : ordre et affichage des parties, ordre des séries et des photos ----------
-const SECTIONS = { journal: 'Récits (Stories)', series: 'Séries', words: 'Textes (Words)', photos: 'Toutes les photos' };
+const SECTIONS = { journal: 'Récits (Stories)', series: 'Séries (accueil)', words: 'Textes (Words)', photos: 'Toutes les photos', whoami: 'Who am I' };
 let layout = null;
 function renderLayout() {
   const lo = site.layout || {};
@@ -712,7 +712,48 @@ function renderSiteEdit() {
   renderLayout();
   renderTexts();
   renderHero();
+  waDrafts = JSON.parse(JSON.stringify((site.whoami && site.whoami.sections) || []));
+  renderWhoami();
 }
+// ---------- Who am I : parties libres (titre, texte, photo du blog) ----------
+let waDrafts = [];
+function renderWhoami() {
+  $('wa-edit').innerHTML = waDrafts.length ? waDrafts.map((x, i) => {
+    const p = x.image && blogPosts.find(q => q.id === x.image);
+    return `<div class="serie-card" data-i="${i}">
+      <div class="order-row"><span><b>Partie ${i + 1}</b></span><button data-a="-1" ${i === 0 ? 'disabled' : ''} aria-label="Monter">↑</button><button data-a="1" ${i === waDrafts.length - 1 ? 'disabled' : ''} aria-label="Descendre">↓</button><button data-a="del" aria-label="Supprimer la partie">✕</button></div>
+      <label class="ctx">Titre<input class="wa-title" value="${esc(x.title || '')}" placeholder="${i ? 'Ex. : Why both sides' : 'Ex. : Hi, I\'m K'}"></label>
+      <label class="ctx">Texte (sépare les paragraphes par une ligne vide)<textarea class="wa-text" rows="5">${esc(x.text || '')}</textarea></label>
+      <div class="chips">${p ? `<img class="wa-thumb" src="${esc(imgUrl(p))}" alt="">` : ''}<button class="chip wa-pic">${p ? 'Changer la photo' : '+ Photo du blog'}</button>${p ? '<button class="chip wa-nopic">Sans photo</button>' : ''}</div>
+    </div>`;
+  }).join('') : '<p class="fine">Aucune partie pour l\'instant.</p>';
+  $('wa-edit').querySelectorAll('.serie-card').forEach(c => {
+    const i = +c.dataset.i, x = waDrafts[i];
+    c.querySelector('.wa-title').oninput = e => { x.title = e.target.value; };
+    c.querySelector('.wa-text').oninput = e => { x.text = e.target.value; };
+    c.querySelectorAll('.order-row button').forEach(b => b.onclick = () => {
+      if (b.dataset.a === 'del') { if ((x.title || x.text) && !confirm('Supprimer cette partie ?')) return; waDrafts.splice(i, 1); }
+      else { const j = i + +b.dataset.a; [waDrafts[i], waDrafts[j]] = [waDrafts[j], waDrafts[i]]; }
+      renderWhoami();
+    });
+    c.querySelector('.wa-pic').onclick = async () => {
+      const [id] = await pickPosts({ title: 'Photo de cette partie', posts: blogPosts.slice().sort((a, b) => (b.date || '').localeCompare(a.date || '')) });
+      if (id) { x.image = id; renderWhoami(); }
+    };
+    const np = c.querySelector('.wa-nopic'); if (np) np.onclick = () => { x.image = ''; renderWhoami(); };
+  });
+}
+$('wa-new').onclick = () => { waDrafts.push({ title: '', text: '', image: '' }); renderWhoami(); const t = $('wa-edit').querySelectorAll('.wa-title'); t[t.length - 1].focus(); };
+$('wa-save').onclick = async () => {
+  const sections = waDrafts.map(x => ({ title: (x.title || '').trim(), text: (x.text || '').trim(), image: x.image || '' })).filter(x => x.title || x.text || x.image);
+  busy(true, 'Enregistrement…');
+  try {
+    site = await saveSite({ ...ghAuth(), message: 'Who am I modifié', mutate: s => ({ ...s, whoami: { sections } }) });
+    waDrafts = JSON.parse(JSON.stringify(sections)); renderWhoami();
+    toast(sections.length ? '« Who am I » en ligne dans une minute environ' : '« Who am I » retiré du blog');
+  } catch (e) { console.error(e); toast(explainGhError(e)); }
+  finally { busy(false); }
+};
 // Photo d'en-tête : toujours enregistrée sous photos/hero.jpg (une seule, remplacée à chaque changement)
 function renderHero() {
   const h = site.hero;
