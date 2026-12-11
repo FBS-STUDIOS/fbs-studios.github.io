@@ -8,7 +8,7 @@ import { savePhoto, getPhoto, listPhotos, deletePhoto, settings } from './store.
 import { publishPost, checkAccess, blogUrl, explainGhError, listPosts, updatePost, deletePost, listSeries, saveSeries, getSite, saveSite, editPosts, editSeries, uploadImage } from './github.js';
 import { applyTheme, renderSwatches, FONTS, loadFont } from './themes.js';
 
-export const APP_V = '2.8.2';
+export const APP_V = '2.9.0';
 const BLOG_REPO = 'FBS-STUDIOS/from-both-sides-photography';
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -37,7 +37,16 @@ async function copy(text) {
 }
 
 // ---------- Navigation ----------
-document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => { toggleMenu(false); show(b.dataset.view); });
+// Changer d'onglet : obturateur et flash d'appareil photo
+function camFlash(target) {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  let f = document.getElementById('camflash');
+  if (!f) { f = document.createElement('div'); f.id = 'camflash'; f.className = 'camflash'; f.setAttribute('aria-hidden', 'true'); document.body.appendChild(f); }
+  f.classList.remove('go'); void f.offsetWidth; f.classList.add('go');
+  if (navigator.vibrate) navigator.vibrate(12);
+  if (target) { target.classList.remove('develop'); void target.offsetWidth; target.classList.add('develop'); setTimeout(() => target.classList.remove('develop'), 1400); }
+}
+document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => { toggleMenu(false); camFlash(); setTimeout(() => { show(b.dataset.view); camFlash.dev = $('view-' + b.dataset.view); camFlash.dev.classList.remove('develop'); void camFlash.dev.offsetWidth; camFlash.dev.classList.add('develop'); setTimeout(() => camFlash.dev.classList.remove('develop'), 1400); }, 190); });
 function toggleMenu(open) {
   $('menu').classList.toggle('open', open);
   $('menu-btn').setAttribute('aria-expanded', String(open));
