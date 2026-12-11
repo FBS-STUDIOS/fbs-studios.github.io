@@ -8,7 +8,7 @@ import { savePhoto, getPhoto, listPhotos, deletePhoto, settings } from './store.
 import { publishPost, checkAccess, blogUrl, explainGhError, listPosts, updatePost, deletePost, listSeries, saveSeries, getSite, saveSite, editPosts, editSeries, uploadImage } from './github.js';
 import { applyTheme, renderSwatches, FONTS, loadFont } from './themes.js';
 
-export const APP_V = '2.8.0';
+export const APP_V = '2.8.1';
 const BLOG_REPO = 'FBS-STUDIOS/from-both-sides-photography';
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -643,7 +643,7 @@ function drawLayout() {
     $('lo-custom').querySelectorAll('.order-row').forEach(r => r.querySelectorAll('button').forEach(b => b.onclick = () => {
       const i = +r.dataset.i;
       if (b.dataset.d === 'top') P.unshift(...P.splice(i, 1)); else { const j = i + +b.dataset.d; [P[i], P[j]] = [P[j], P[i]]; }
-      drawLayout();
+      drawLayout(); renderBlogList(); $('bl-save').hidden = false;
     }));
   }
   const move = (arr, i, d) => { const j = i + d; [arr[i], arr[j]] = [arr[j], arr[i]]; drawLayout(); };
@@ -654,12 +654,14 @@ function drawLayout() {
   });
   $('lo-series').querySelectorAll('.order-row').forEach(r => r.querySelectorAll('button').forEach(b => b.onclick = () => move(layout.series, +r.dataset.i, +b.dataset.d)));
 }
-$('lo-photos').onchange = () => { layout.photoOrder = $('lo-photos').value; drawLayout(); };
+$('lo-photos').onchange = () => { layout.photoOrder = $('lo-photos').value; drawLayout(); renderBlogList(); };
+$('bl-save').onclick = () => $('lo-save').click();
 $('lo-save').onclick = async () => {
   const value = { sections: layout.sections, seriesOrder: layout.series, photoOrder: layout.photoOrder, photoIds: layout.photoIds };
   busy(true, 'Enregistrement…');
   try {
     site = await saveSite({ ...ghAuth(), mutate: s => ({ ...s, layout: value }), message: 'Organisation du blog modifiée' });
+    $('bl-save').hidden = true;
     toast('Organisation enregistrée : en ligne dans une minute environ');
   } catch (e) { console.error(e); toast(explainGhError(e)); }
   finally { busy(false); }
@@ -891,8 +893,18 @@ function renderBlogList() {
   if (!srDrafts.length || srDrafts.every(d => d.orig)) buildSeriesDrafts(); // garde une nouvelle série pas encore enregistrée
   renderSeriesEdit();
   $('blog-state').textContent = blogPosts.length ? `${blogPosts.length} article${blogPosts.length > 1 ? 's' : ''} en ligne.` : 'Aucun article en ligne pour l\'instant.';
-  const sorted = blogPosts.slice().sort((a, b) => (b.date || '').localeCompare(a.date || ''));
-  $('blog-list').innerHTML = sorted.map(p => `<button class="bitem${editing && editing.id === p.id ? ' on' : ''}" data-id="${esc(p.id)}"><img src="${esc(imgUrl(p))}" alt="" loading="lazy"><span><b>${esc(p.title || p.series || 'Sans titre')}</b><small>${new Date(p.date).toLocaleDateString('fr-FR')}${p.place ? ' · ' + esc(p.place) : ''}${p.global != null ? ' · ' + String(p.global).replace('.', ',') + '/10' : ''}</small></span></button>`).join('');
+  // l'ordre affiché est celui du blog : à la main (flèches) ou du plus récent au plus ancien
+  const custom = layout && layout.photoOrder === 'custom';
+  const sorted = custom ? layout.photoIds.map(id => blogPosts.find(p => p.id === id)).filter(Boolean) : blogPosts.slice().sort((a, b) => (b.date || '').localeCompare(a.date || ''));
+  $('blog-list').innerHTML = sorted.map((p, i) => `<div class="brow"><button class="bitem${editing && editing.id === p.id ? ' on' : ''}" data-id="${esc(p.id)}"><img src="${esc(imgUrl(p))}" alt="" loading="lazy"><span><b>${esc(p.title || (p.series ? p.series + (p.number ? ' n°' + p.number : '') : 'Sans titre'))}</b><small>${new Date(p.date).toLocaleDateString('fr-FR')}${p.place ? ' · ' + esc(p.place) : ''}${p.global != null ? ' · ' + String(p.global).replace('.', ',') + '/10' : ''}</small></span></button><div class="bmove"><button data-m="-1" data-i="${i}" ${i === 0 ? 'disabled' : ''} aria-label="Monter">↑</button><button data-m="1" data-i="${i}" ${i === sorted.length - 1 ? 'disabled' : ''} aria-label="Descendre">↓</button></div></div>`).join('');
+  $('blog-list').querySelectorAll('.bmove button').forEach(b => b.onclick = () => {
+    if (!layout) return;
+    const ids = sorted.map(p => p.id), i = +b.dataset.i, j = i + +b.dataset.m;
+    [ids[i], ids[j]] = [ids[j], ids[i]];
+    layout.photoIds = ids; layout.photoOrder = 'custom';
+    drawLayout(); renderBlogList();
+    $('bl-save').hidden = false;
+  });
   $('blog-list').querySelectorAll('.bitem').forEach(b => b.onclick = () => editPost(b.dataset.id));
 }
 function editPost(id) {
@@ -1128,8 +1140,8 @@ function intro() {
       const a = logo.getBoundingClientRect(), b = mark.getBoundingClientRect();
       logo.style.transform = `translate(${b.left + b.width / 2 - (a.left + a.width / 2)}px, ${b.top + b.height / 2 - (a.top + a.height / 2)}px) scale(${b.width / a.width})`;
       sp.classList.add('fly');
-      setTimeout(done, 800);
-    }, 140);
+      setTimeout(done, 850);
+    }, 220);
   }, 1500);
 }
 
