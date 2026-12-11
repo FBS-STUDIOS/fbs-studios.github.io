@@ -208,3 +208,51 @@ body.editing .menu-btn, body.editing .tabs { display: none; }
 .cap .use { right: 84px; }
 .tile .pub { position: absolute; right: 6px; bottom: 6px; background: var(--bg); color: var(--ink); padding: 1px 7px; border-radius: 99px; font-size: 11px; font-weight: 700; }
 a.btn { text-align: center; text-decoration: none; }
+
+/* Étapes de l'écran photo */
+.steps { position: sticky; top: 63px; z-index: 4; display: flex; gap: 4px; margin: -14px -14px 10px; padding: 8px 14px; background: color-mix(in srgb, var(--bg) 94%, transparent); backdrop-filter: blur(10px); border-bottom: 1px solid var(--line); }
+.steps button { flex: 1; display: flex; align-items: center; justify-content: center; gap: 6px; padding: 7px 2px; border-radius: 10px; font-size: 13px; color: var(--muted); }
+.steps button i { font-style: normal; width: 19px; height: 19px; border-radius: 50%; border: 1px solid currentColor; font-size: 11px; line-height: 17px; text-align: center; }
+.steps button.on { color: var(--ink); font-weight: 700; background: var(--card); }
+.steps button.on i { background: var(--paper); border-color: var(--paper); color: var(--bg); }
+.step { scroll-margin-top: 118px; }
+.step + .step { margin-top: 26px; }
+.btn.next { margin-top: 14px; font-size: 14px; }
+.delta { margin: 4px 0 0; font-size: 13px; color: var(--muted); position: relative; }
+details.fold > summary { cursor: pointer; font-weight: 700; list-style: none; display: flex; justify-content: space-between; align-items: baseline; }
+details.fold > summary::-webkit-details-marker { display: none; }
+details.fold > summary::after { content: "+"; font-weight: 400; font-size: 20px; color: var(--muted); }
+details.fold[open] > summary::after { content: "−"; }
+details.fold[open] > summary { margin-bottom: 10px; }
+.chips.scroll { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin: 8px -16px 10px; padding: 0 16px; }
+.chips.scroll::-webkit-scrollbar { display: none; }
+.chips.scroll .chip { flex: none; }
+#title-ideas, #story-starters { margin: 6px 0 4px; }
+.pub-photo { display: flex; gap: 12px; align-items: flex-start; margin-bottom: 6px; }
+.pub-photo img { width: 84px; height: 105px; object-fit: cover; border-radius: 10px; background: var(--line); flex: none; }
+.pub-photo .chip { display: inline-block; margin: 6px 6px 0 0; cursor: pointer; }
+/* Avis en direct pendant les réglages */
+.live { background: var(--bg); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; margin: 10px 0 12px; min-height: 64px; }
+.live:empty::before { content: "L'avis s'affiche ici dès que tu bouges un réglage."; color: var(--muted); font-size: 14px; }
+.live-score { display: flex; align-items: baseline; gap: 4px; flex-wrap: wrap; }
+.live-score b { font-size: 30px; font-weight: 800; letter-spacing: -0.03em; }
+.live-score small { color: var(--muted); }
+.live-score span { margin-left: 8px; font-size: 13px; color: var(--muted); }
+.live-score .up { color: var(--ok); font-weight: 700; }
+.live-score .down { color: var(--ko); font-weight: 700; }
+.live h3 { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 10px 0 0; }
+.live .list li { font-size: 14px; padding: 4px 0 4px 22px; }
+/* Pendant la retouche : la photo reste en haut, le reste disparaît */
+body.editing .steps, body.editing .step:not(#st-retouche), body.editing .stage-tools, body.editing .exif, body.editing #st-retouche .next, body.editing #st-retouche > .card > .fine { display: none; }
+body.editing .stage { position: sticky; top: 63px; z-index: 3; background: var(--bg); padding-bottom: 6px; }
+body.editing .stage canvas { max-height: 38vh; }
+body.editing #st-retouche { margin-top: 0; }
+/* Choix dans le journal */
+.sheet { position: fixed; inset: 0; z-index: 30; background: rgba(0,0,0,.45); display: flex; align-items: flex-end; justify-content: center; }
+.sheet[hidden] { display: none; }
+.sheet-box { background: var(--card); width: 100%; max-width: 640px; max-height: 80vh; overflow: auto; border-radius: 18px 18px 0 0; padding: 16px 16px calc(16px + env(safe-area-inset-bottom)); }
+
+.live-mini { display: none; margin: 6px 2px 0; font-size: 13px; line-height: 1.35; }
+body.editing .live-mini:not(:empty) { display: block; }
+.live-mini .up { color: var(--ok); font-weight: 700; }
+.live-mini .down { color: var(--ko); font-weight: 700; }

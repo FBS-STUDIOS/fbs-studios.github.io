@@ -1,6 +1,6 @@
 import { analyzeImage, sampleImage } from './analyze.js';
 import { interpret, guessSubject, SCORE_LABELS } from './advice.js';
-import { makeCaptions, SUBJECTS } from './captions.js';
+import { makeCaptions, SUBJECTS, titleIdeas, STORY_STARTERS } from './captions.js';
 import { readExif, formatExif } from './exif.js';
 import { renderPreview } from './render.js';
 import { askClaude, explainError } from './ai.js';
@@ -8,7 +8,7 @@ import { savePhoto, getPhoto, listPhotos, deletePhoto, settings } from './store.
 import { publishPost, checkAccess, blogUrl, explainGhError, listPosts, updatePost, deletePost, listSeries, saveSeries, getSite, saveSite } from './github.js';
 import { applyTheme, renderSwatches, FONTS, loadFont } from './themes.js';
 
-export const APP_V = '2.6.1';
+export const APP_V = '2.7.0';
 const BLOG_REPO = 'FBS-STUDIOS/from-both-sides-photography';
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -51,6 +51,20 @@ function show(v) {
   if (v === 'settings') loadStats();
   if (v === 'blog') { $('blog-open').href = blogUrl(settings.get('repo', BLOG_REPO)) || $('blog-open').href; if (!$('blog-manage').hidden) loadBlog(); }
   window.scrollTo(0, 0);
+}
+
+// ---------- Étapes de l'écran photo : 1 Analyse, 2 Retouche, 3 Caption, 4 Publier ----------
+const goStep = id => { const el = $(id); if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); };
+document.querySelectorAll('[data-go]').forEach(b => b.onclick = () => goStep(b.dataset.go));
+{
+  const seen = new Map();
+  const io = new IntersectionObserver(entries => {
+    for (const e of entries) seen.set(e.target.id, e.isIntersecting ? e.intersectionRect.height : 0);
+    let best = null, h = 0;
+    for (const [id, v] of seen) if (v > h) { h = v; best = id; }
+    if (best) document.querySelectorAll('#steps button').forEach(b => b.classList.toggle('on', b.dataset.go === best));
+  }, { threshold: [0, 0.1, 0.3, 0.6] });
+  document.querySelectorAll('.step').forEach(s => io.observe(s));
 }
 
 // ---------- Réseau ----------
@@ -115,11 +129,24 @@ function sampleThumb(img) {
   return c.toDataURL('image/jpeg', 0.75);
 }
 
+// Mesures et avis d'une version retouchée (dans l'app, Snapseed ou une autre photo du journal)
+function measureOf(src) { const m = analyzeImage(src); delete m.hist; return m; }
+async function measureBlob(blob) {
+  const url = URL.createObjectURL(blob);
+  try { const img = await loadImage(url); return measureOf(img); } finally { URL.revokeObjectURL(url); }
+}
+// l'avis affiché : celui de la version retouchée s'il y en a une
+function refreshAfterAdvice() { cur.afterAdvice = cur.after && cur.afterMeasures ? interpret(cur.afterMeasures, cur.exif, cur.subject) : null; }
+const shown = () => cur.afterAdvice || cur.advice;
+const shownMeasures = () => (cur.afterAdvice && cur.afterMeasures) || cur.measures;
+
 // ---------- Affichage d'une photo ----------
 async function openRecord(rec) {
   const img = await loadImage(URL.createObjectURL(rec.blob));
   cur = { ...rec, img };
   cur.advice = interpret(cur.measures, cur.exif, cur.subject); // recette toujours à jour
+  if (cur.after && !cur.afterMeasures) { try { cur.afterMeasures = await measureBlob(cur.after); persist(); } catch { /* ancienne photo */ } }
+  refreshAfterAdvice();
   for (const k in cache) delete cache[k];
   $('drop').hidden = true; $('home-intro').hidden = true; $('result').hidden = false;
   show('analyse');
@@ -131,6 +158,7 @@ async function openRecord(rec) {
   renderCaptions();
   renderAi();
   updatePublish();
+  window.scrollTo(0, 0);
 }
 
 function setMode(m) {
@@ -215,17 +243,42 @@ function livePreview() {
     const c = renderPreview(cur.img, draft, cur.measures.interest, cur.measures.skyTop || 0, 900);
     mode = 'edit'; document.querySelectorAll('.stage .seg button').forEach(b => b.classList.toggle('on', b.dataset.mode === 'edit'));
     const canvas = $('canvas'); canvas.width = c.width; canvas.height = c.height; canvas.getContext('2d').drawImage(c, 0, 0);
+    clearTimeout(liveT); liveT = setTimeout(() => liveAdvice(c), 220);
   });
+}
+// Avis en temps réel : la photo telle que tu la règles est réanalysée, et comparée à l'originale
+let liveT = 0;
+function liveAdvice(c) {
+  if (!draft) return;
+  const m = measureOf(c), a = interpret(m, cur.exif, cur.subject), o = cur.advice, rec = o.preview;
+  const d = Math.round((a.global - o.global) * 10) / 10, f1 = x => String(x).replace('.', ',');
+  const tips = [];
+  const pc = x => Math.round(x * 1000) / 10 + ' %';
+  if (m.clipHigh > Math.max(0.01, cur.measures.clipHigh * 1.5)) tips.push(`Les blancs brûlent (${pc(m.clipHigh)} de la photo) : baisse la luminosité ou les hautes lumières.`);
+  if (m.clipLow > Math.max(0.03, cur.measures.clipLow * 1.5)) tips.push(`Les noirs se bouchent (${pc(m.clipLow)}) : remonte un peu les ombres.`);
+  if (!draft.bw && m.meanSat > 0.5 && draft.sat > 15) tips.push('Couleurs très poussées : ça commence à faire artificiel.');
+  if (!draft.bw && m.meanSat < 0.12 && draft.sat < -25) tips.push('Presque plus de couleur : passe en noir et blanc si c\'est voulu.');
+  if (draft.vignette > 40) tips.push('Vignettage fort : il attire l\'œil, mais peut faire « filtre ».');
+  const far = SLIDERS.filter(([k]) => k !== 'rotate' && Math.abs(toSlider(k, draft[k]) - toSlider(k, rec[k])) >= 25).map(([k, l]) => `${l.toLowerCase()} ${toSlider(k, draft[k]) > toSlider(k, rec[k]) ? 'au-dessus' : 'en dessous'} de la recette (${fmt(k, toSlider(k, rec[k]))})`);
+  if (far.length) tips.push('Tu t\'éloignes de la recette : ' + far.join(', ') + '. Si ça te plaît, c\'est ton choix.');
+  const li = arr => arr.slice(0, 3).map(x => `<li>${esc(x)}</li>`).join('');
+  // résumé toujours visible sous la photo pendant qu'on fait défiler les réglages
+  $('rt-mini').innerHTML = `<b>${f1(a.global)}/10</b> <span class="${d > 0 ? 'up' : d < 0 ? 'down' : ''}">${d > 0 ? '▲ +' + f1(d) : d < 0 ? '▼ ' + f1(d) : '='}</span> · ${esc(tips[0] || a.ameliorer[0] || 'Rien à redire techniquement.')}`;
+  $('rt-live').innerHTML = `
+    <div class="live-score"><b>${f1(a.global)}</b><small>/10</small><span class="${d > 0 ? 'up' : d < 0 ? 'down' : ''}">${d > 0 ? '▲ +' + f1(d) : d < 0 ? '▼ ' + f1(d) : '='} par rapport à l'originale (${f1(o.global)})</span></div>
+    ${tips.length ? `<ul class="list note">${li(tips)}</ul>` : ''}
+    ${a.forts.length ? `<h3>Ce qui marche</h3><ul class="list ok">${li(a.forts)}</ul>` : ''}
+    ${a.ameliorer.length ? `<h3>À améliorer</h3><ul class="list ko">${li(a.ameliorer)}</ul>` : '<p class="fine">Plus de défaut technique majeur.</p>'}`;
 }
 function openRetouch() {
   $('rt-panel').hidden = false; $('rt-apply').hidden = $('rt-adjust').hidden = true;
   document.body.classList.add('editing'); toggleMenu(false);
   fillSliders(cur.edits || cur.advice.preview);
-  $('canvas').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  window.scrollTo({ top: 0, behavior: 'smooth' });
 }
 function closeRetouch() {
   $('rt-panel').hidden = true; $('rt-apply').hidden = $('rt-adjust').hidden = false;
-  document.body.classList.remove('editing'); draft = null;
+  document.body.classList.remove('editing'); draft = null; clearTimeout(liveT); $('rt-live').innerHTML = $('rt-mini').innerHTML = '';
 }
 async function saveRetouch(pv) {
   busy(true, 'Retouche en cours…');
@@ -234,11 +287,12 @@ async function saveRetouch(pv) {
     const c = renderPreview(cur.img, pv, cur.measures.interest, cur.measures.skyTop || 0, 2000);
     cur.after = await new Promise(r => c.toBlob(r, 'image/jpeg', 0.9));
     cur.edits = { ...pv };
+    cur.afterMeasures = measureOf(c); refreshAfterAdvice();
     const t = document.createElement('canvas'), s = 360 / Math.max(c.width, c.height);
     t.width = Math.round(c.width * s); t.height = Math.round(c.height * s); t.getContext('2d').drawImage(c, 0, 0, t.width, t.height);
     cur.thumb = t.toDataURL('image/jpeg', 0.75);
     cache.edit = drawPlainCanvas(c);
-    persist(); closeRetouch(); setMode('edit'); renderRetouch(); renderCaptionFields();
+    persist(); closeRetouch(); setMode('edit'); renderRetouch(); renderAnalysis(); renderCaptionFields(); renderCaptions();
     toast('Photo retouchée, gardée dans le journal');
   } finally { busy(false); }
 }
@@ -255,8 +309,8 @@ $('rt-save').onclick = () => saveRetouch(draft);
 $('rt-close').onclick = () => { closeRetouch(); delete cache.edit; setMode(cur.after ? 'edit' : 'orig'); };
 $('rt-undo').onclick = () => {
   if (!confirm('Revenir à la photo d\'origine ? La version retouchée sera retirée du journal.')) return;
-  cur.after = null; cur.edits = null; cur.thumb = sampleThumb(cur.img); delete cache.edit;
-  persist(); renderRetouch(); renderCaptionFields(); setMode('orig');
+  cur.after = null; cur.edits = null; cur.afterMeasures = null; cur.afterAdvice = null; cur.thumb = sampleThumb(cur.img); delete cache.edit;
+  persist(); renderRetouch(); renderAnalysis(); renderCaptionFields(); renderCaptions(); setMode('orig');
   toast('Photo d\'origine rétablie');
 };
 
@@ -264,10 +318,16 @@ function fillList(id, items, empty) {
   $(id).innerHTML = items.length ? items.map(x => `<li>${esc(x)}</li>`).join('') : `<li class="empty">${esc(empty)}</li>`;
 }
 function renderAnalysis() {
-  const a = cur.advice;
+  const a = shown(), after = !!cur.afterAdvice;
+  $('an-title').textContent = after ? 'Analyse de la version retouchée' : 'Analyse';
+  const d = Math.round((a.global - cur.advice.global) * 10) / 10;
+  $('an-delta').hidden = !after;
+  if (after) $('an-delta').textContent = `Originale : ${String(cur.advice.global).replace('.', ',')}/10 (${d > 0 ? '+' : ''}${String(d).replace('.', ',')})`;
+  $('recipe-h').textContent = after ? 'Ce qu\'il reste à faire' : 'Recette Snapseed';
+  $('recipe-note').textContent = after ? 'Calculé sur la version retouchée : ce que tu peux encore ajuster, dans l\'app ou dans Snapseed.' : 'Tu peux l\'appliquer dans l\'app à l\'étape 2. Pour un rendu fin, refais-la dans Snapseed puis ajoute la version finale à l\'étape 4.';
   $('score').textContent = String(a.global).replace('.', ',');
   $('verdict').textContent = a.verdict;
-  $('exif').textContent = [formatExif(cur.exif), `${cur.measures.width} × ${cur.measures.height}`, a.style.bw ? 'Noir et blanc' : ''].filter(Boolean).join(' · ');
+  $('exif').textContent = [formatExif(cur.exif), `${cur.measures.width} × ${cur.measures.height}`, cur.advice.style.bw ? 'Noir et blanc' : ''].filter(Boolean).join(' · ');
   $('meters').innerHTML = Object.entries(a.scores).map(([k, v]) => {
     const cls = v >= 8 ? '' : v >= 6 ? 'mid' : 'low';
     return `<div><div class="meter-top"><span>${SCORE_LABELS[k]}</span><b>${String(Math.round(v * 2) / 2).replace('.', ',')}</b></div><div class="bar"><i class="${cls}" style="width:${v * 10}%"></i></div></div>`;
@@ -278,7 +338,7 @@ function renderAnalysis() {
   fillList('notes', a.notes, '');
   $('recipe').innerHTML = a.recipe.length
     ? a.recipe.map(s => `<li><span class="tool">${esc(s.outil)}</span><span class="set">${esc(s.reglage)}</span><span class="why">${esc(s.pourquoi)}</span></li>`).join('')
-    : '<li><span class="tool">Rien d\'indispensable</span><span class="why">La photo tient telle quelle.</span></li>';
+    : `<li><span class="tool">${after ? 'Rien à ajouter' : 'Rien d\'indispensable'}</span><span class="why">La photo tient telle quelle.</span></li>`;
   fillList('prise', a.prise, '');
 }
 
@@ -291,19 +351,35 @@ function renderCaptionFields() {
   $('f-title').value = cur.fields.title || '';
   $('f-text').value = cur.fields.text || '';
   $('f-insta').value = cur.fields.insta || '';
-  $('after-state').textContent = cur.edits ? 'Retouches de l\'app appliquées : c\'est la photo retouchée qui sera publiée. Tu peux aussi la remplacer par ta version Snapseed.'
-    : cur.after ? 'Version finale ajoutée : c\'est elle qui sera publiée.' : 'Pas de version finale : cette photo sera publiée telle quelle.';
+  $('pub-thumb').src = cur.thumb;
+  $('after-state').textContent = cur.edits ? 'Photo publiée : ta version retouchée dans l\'app. Tu peux la remplacer par ta version Snapseed.'
+    : cur.after ? 'Photo publiée : la version finale que tu as choisie.' : 'Photo publiée : celle-ci, telle quelle. Ajoute ta version retouchée si tu en as une.';
   $('subjects').innerHTML = SUBJECTS.map(([k, l]) => `<button class="chip${k === cur.subject ? ' on' : ''}" data-k="${k}">${l}</button>`).join('');
+  const on = $('subjects').querySelector('.on'); if (on) $('subjects').scrollLeft = on.offsetLeft - 20;
   $('subjects').querySelectorAll('button').forEach(b => b.onclick = () => {
     cur.subject = b.dataset.k;
     cur.advice = interpret(cur.measures, cur.exif, cur.subject); // la recette dépend du sujet
+    refreshAfterAdvice();
     delete cache.edit; renderAnalysis(); if (mode === 'edit') setMode('edit');
     renderCaptionFields(); renderCaptions(); persist();
-    toast('Recette adaptée au sujet');
+    toast('Captions et recette adaptées au sujet');
+  });
+  renderStoryHelp();
+}
+// Idées de titre et débuts d'histoire pour le blog
+function renderStoryHelp() {
+  const ideas = titleIdeas({ style: shown().style, measures: shownMeasures(), subject: cur.subject, place: cur.fields.place, seed: cur.seed });
+  $('title-ideas').innerHTML = ideas.map(t => `<button class="chip">${esc(t)}</button>`).join('');
+  $('title-ideas').querySelectorAll('button').forEach(b => b.onclick = () => { $('f-title').value = cur.fields.title = b.textContent; persist(); });
+  $('story-starters').innerHTML = STORY_STARTERS.map(([l, t], i) => `<button class="chip" data-i="${i}">${esc(l)}</button>`).join('');
+  $('story-starters').querySelectorAll('button').forEach(b => b.onclick = () => {
+    const t = $('f-text'), start = STORY_STARTERS[+b.dataset.i][1];
+    t.value = (t.value.trim() ? t.value.trim() + '\n\n' : '') + start; cur.fields.text = t.value; persist();
+    t.focus(); t.setSelectionRange(t.value.length, t.value.length);
   });
 }
 function renderCaptions() {
-  const caps = makeCaptions({ style: cur.advice.style, subject: cur.subject, place: cur.fields.place, series: cur.fields.series, number: cur.fields.num, seed: cur.seed });
+  const caps = makeCaptions({ style: shown().style, measures: shownMeasures(), subject: cur.subject, place: cur.fields.place, series: cur.fields.series, number: cur.fields.num, seed: cur.seed });
   $('captions').innerHTML = caps.map((c, i) => `<div class="cap">${esc(c)}<button class="chip use" data-use="${i}">Choisir</button><button class="chip" data-i="${i}">Copier</button></div>`).join('');
   $('captions').querySelectorAll('[data-use]').forEach(b => b.onclick = () => useCaption(caps[+b.dataset.use]));
   if (!cur.fields.insta) $('f-insta').value = caps[0];
@@ -325,16 +401,35 @@ $('f-after').onchange = async () => {
     const url = URL.createObjectURL(f); const img = await loadImage(url); URL.revokeObjectURL(url);
     cur.after = await toBlob(img, 2000); // ré-encodée : sans EXIF ni GPS
     cur.edits = null; cur.thumb = sampleThumb(img); delete cache.edit;
-    persist(); renderCaptionFields(); renderRetouch(); setMode('edit'); toast('Version finale ajoutée');
+    cur.afterMeasures = measureOf(img); refreshAfterAdvice();
+    persist(); renderCaptionFields(); renderRetouch(); renderAnalysis(); renderCaptions(); setMode('edit'); toast('Version finale ajoutée : l\'avis porte maintenant sur elle');
   } catch (e) { toast('Impossible de lire cette image'); }
   $('f-after').value = '';
 };
-$('btn-more').onclick = () => { cur.seed++; renderCaptions(); persist(); };
+$('btn-more').onclick = () => { cur.seed++; renderCaptions(); renderStoryHelp(); persist(); };
+
+// Choisir la version à publier parmi les photos du journal
+$('pick-journal').onclick = async () => {
+  const all = (await listPhotos()).filter(p => p.id !== cur.id);
+  $('picker-grid').innerHTML = all.length ? all.map(p => `<button class="tile" data-id="${p.id}" style="background-image:url(${p.thumb})"></button>`).join('') : '<p class="fine">Aucune autre photo dans le journal.</p>';
+  $('picker').hidden = false;
+  $('picker-grid').querySelectorAll('.tile').forEach(t => t.onclick = async () => {
+    const r = await getPhoto(t.dataset.id);
+    cur.after = r.after || r.blob; cur.edits = null; cur.thumb = r.thumb;
+    cur.afterMeasures = r.after ? (r.afterMeasures || await measureBlob(r.after)) : r.measures;
+    refreshAfterAdvice(); delete cache.edit;
+    $('picker').hidden = true;
+    persist(); renderCaptionFields(); renderRetouch(); renderAnalysis(); renderCaptions(); setMode('edit');
+    toast('Photo choisie : c\'est elle qui sera publiée');
+  });
+};
+$('picker-close').onclick = () => { $('picker').hidden = true; };
+$('picker').onclick = e => { if (e.target === $('picker')) $('picker').hidden = true; };
 
 let persistT;
 function persist() {
   clearTimeout(persistT);
-  persistT = setTimeout(() => { const { img, ...rec } = cur; savePhoto(rec); }, 400);
+  persistT = setTimeout(() => { const { img, afterAdvice, ...rec } = cur; savePhoto(rec); }, 400);
 }
 
 // ---------- Avis IA ----------
@@ -399,13 +494,24 @@ function updatePublish() {
   $('pub-status').innerHTML = lines.join('<br>');
 }
 const finalBlob = () => cur.after || cur.blob;
+// La phrase de la caption Instagram, sans hashtags ni ligne de série
+function captionLine() {
+  const series = (cur.fields.series || '').trim();
+  return ($('f-insta').value || '').split('\n').map(l => l.replace(/(^|\s)#[\w\u00c0-\u017f]+/g, '').trim())
+    .filter(l => l && !(series && l.startsWith(series))).join(' ').trim();
+}
+function takenHour() {
+  const m = /^(\d{4}):(\d\d):(\d\d) (\d\d)/.exec((cur.exif && cur.exif.dateTaken) || '');
+  return m ? `${m[1]}-${m[2]}-${m[3]}T${m[4]}:00` : '';
+}
 
 async function publishBlog() {
   const post = {
     id: cur.published ? cur.published.id : new Date().toISOString().slice(0, 10) + '-' + cur.id.split('-').pop(),
     date: cur.published ? cur.published.postDate : new Date().toISOString(),
     series: cur.fields.series || '', number: cur.fields.num || '', place: cur.fields.place || '',
-    title: (cur.fields.title || '').trim(), text: (cur.fields.text || '').trim(),
+    title: (cur.fields.title || '').trim(), text: (cur.fields.text || '').trim() || captionLine(),
+    taken: takenHour(),
     camera: $('f-cam').checked ? formatExif(cur.exif) : '',
     width: cur.measures.width, height: cur.measures.height
   };
@@ -501,12 +607,13 @@ async function loadBlog() {
   catch (e) { console.error(e); $('blog-state').textContent = explainGhError(e); }
 }
 // ---------- Organisation du blog : ordre et affichage des parties, ordre des séries et des photos ----------
-const SECTIONS = { series: 'Séries', words: 'Textes (Words)', photos: 'Photos' };
+const SECTIONS = { journal: 'Récits (Stories)', series: 'Séries', words: 'Textes (Words)', photos: 'Toutes les photos' };
 let layout = null;
 function renderLayout() {
   const lo = site.layout || {};
   const known = (lo.sections || []).filter(x => SECTIONS[x.id]);
-  const sections = [...known, ...Object.keys(SECTIONS).filter(id => !known.some(x => x.id === id)).map(id => ({ id, show: true }))];
+  const sections = [...known, ...Object.keys(SECTIONS).filter(id => id !== 'journal' && !known.some(x => x.id === id)).map(id => ({ id, show: true }))];
+  if (!known.some(x => x.id === 'journal')) sections.unshift({ id: 'journal', show: true }); // comme sur le blog : en tête par défaut
   const names = [...new Set(blogPosts.filter(p => p.series).map(p => p.series))];
   const last = n => blogPosts.filter(p => p.series === n).reduce((m, p) => (p.date > m ? p.date : m), '');
   const order = lo.seriesOrder || [];
@@ -876,7 +983,11 @@ const HOME_INTRO = {
   en: 'This is where I keep the photographs I don\'t want to lose in a feed. Streets, faces, nature, light: anything that makes me stop for a second. Some come alone, others come in series: small stories to walk through, one frame at a time.',
   fr: 'C\'est ici que je garde les photos que je ne veux pas voir se perdre dans un fil. Des rues, des visages, la nature, la lumière : tout ce qui m\'arrête une seconde. Certaines viennent seules, d\'autres en séries : de petites histoires à parcourir, une image après l\'autre.'
 };
-function renderHomeIntro() { $('home-intro').textContent = HOME_INTRO[settings.get('lang', 'en')] || HOME_INTRO.en; }
+function renderHomeIntro() {
+  const fr = settings.get('lang', 'en') === 'fr';
+  $('home-intro').textContent = fr ? HOME_INTRO.fr : HOME_INTRO.en;
+  document.querySelectorAll('.drop-title').forEach(t => (t.textContent = fr ? 'Choisir une photo' : 'Choose a photo'));
+}
 
 // ---------- Démarrage ----------
 renderHomeIntro();

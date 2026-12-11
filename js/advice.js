@@ -1,3 +1,4 @@
+import { familyOf } from './captions.js';
 // Transforme les mesures en notes, avis et recette de retouche Snapseed.
 
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
@@ -145,7 +146,7 @@ export function interpret(m, exif, subject) {
   const step = (outil, reglage, pourquoi) => recipe.push({ outil, reglage, pourquoi });
   const pv = { rotate: 0, crop45: false, exposure: 0, contrast: 0, shadows: 0, highlights: 0, warmth: 0, sat: 0, structure: 0, vignette: 0, bw: style.bw, skyDarken: 0 };
   const Z = m.zones || {}, K = m.colors || { skin: 0, green: 0, blue: 0, gold: 0 };
-  const subj = subject || guessSubject(style, m);
+  const subj = familyOf(subject || guessSubject(style, m)); // les 21 sujets se ramènent à 6 familles de retouche
   const people = subj === 'personnes', nature = subj === 'nature', street = subj === 'rue', lightsSubj = subj === 'lumieres';
   const archi = subj === 'architecture' || subj === 'monument';
   const sg = v => (v > 0 ? '+' : '−') + Math.abs(v);
@@ -374,6 +375,7 @@ export function guessSubject(style, m) {
   if (K.green > 0.22 && !(style.architecture && K.green < 0.35)) return 'nature';
   if (style.night) return 'rue';
   if (style.architecture) return 'architecture';
+  if (m && m.skyFrac > 0.55) return 'ciel';
   return 'rue';
 }
 
